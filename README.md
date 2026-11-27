@@ -1,0 +1,113 @@
+# FlashCarbon 碳權博弈大富翁
+
+區塊鏈與代幣經濟期末專案。所有遊戲帳本、閃電貸、碳權交易、議會投票都由智能合約執行，在本機鏈 (Anvil) 上用臨時錢包遊玩，不需要 MetaMask，也不需要真實資金。
+
+## 技術組合
+
+| 部分 | 工具 |
+|---|---|
+| 合約 | Solidity 0.8.28、Foundry（forge / anvil）、OpenZeppelin 5 |
+| 前端 | Vite + React 19 + TypeScript、viem |
+| 錢包 | Burner Wallet：每個瀏覽器分頁自動產生一把臨時私鑰，Anvil 自動補 ETH |
+
+## 第一次使用
+
+需要先安裝 [Node.js](https://nodejs.org/) 和 [Foundry](https://getfoundry.sh/)。
+
+組員從 Git 取得專案時，要連 submodule（forge-std、OpenZeppelin）一起抓：
+
+```powershell
+git clone --recurse-submodules <repo 網址>
+```
+
+已經 clone 但 `contracts/lib/` 是空的話：
+
+```powershell
+git submodule update --init --recursive
+```
+
+安裝前端套件：
+
+```powershell
+npm run setup
+```
+
+## 每次開發／展示：開三個終端機
+
+```powershell
+npm run chain
+```
+
+```powershell
+npm run deploy
+```
+
+```powershell
+npm run dev
+```
+
+1. `npm run chain`：啟動本機鏈 Anvil（保持開著）
+2. `npm run deploy`：部署合約，並把地址和 ABI 寫進前端（**Anvil 每次重開都要重新部署**）
+3. `npm run dev`：啟動前端，打開 http://localhost:5173
+
+在同一台電腦開 2～4 個瀏覽器分頁，每個分頁就是一位玩家。
+同一個 Wi-Fi 的其他電腦可以打開 `http://<主機的 IP>:5173`，前端會自動連到主機的 Anvil（Windows 防火牆可能要允許 5173 和 8545 埠）。
+
+跑合約測試：
+
+```powershell
+npm run test
+```
+
+> **Windows 注意**：如果電腦裝了 Laravel Herd，終端機裡打 `forge` 會跑到 Laravel 的 Forge CLI。
+> 所以 npm 腳本都透過 `scripts/foundry.mjs` 直接呼叫 `~/.foundry/bin/forge.exe`。自己手動打指令時，請用完整路徑或調整 PATH 順序。
+
+## 專案結構
+
+```
+Blockchain_final/
+├── contracts/                 Foundry 專案
+│   ├── src/
+│   │   ├── MonopolyCore.sol   大總管樹精：房間、回合、擲骰、買地、閃電貸、技能、碳權交易所、勝利判定
+│   │   ├── CarbonToken.sol    碳權葉片 cTON（ERC-20，decimals = 0）
+│   │   └── GreenDAO.sol       森林議會：提案、聲譽加權投票、執行法案
+│   ├── test/FlashCarbon.t.sol 19 個單元測試（含閃電貸回滾驗證）
+│   └── script/Deploy.s.sol    部署腳本
+├── frontend/                  Vite + React 前端
+│   └── src/
+│       ├── App.tsx            大廳、棋盤、操作面板、議會、賽後報告卡
+│       ├── useGame.ts         每秒輪詢鏈上狀態 + 事件轉成遊戲紀錄
+│       ├── chain.ts           viem 連線、Burner Wallet、錯誤訊息翻譯
+│       ├── board.ts           棋盤 24 格定義（與合約 tileInfo 一致）
+│       └── contracts/         部署後自動產生的地址與 ABI
+└── scripts/                   ABI 同步、Foundry 指令包裝
+```
+
+## 目前實作的規則（數值都在 `MonopolyCore.sol` 最上方的常數）
+
+- **開局**：每人 10,000 松果，2～4 人，最多 20 回合；經過起點 +1,000。
+- **棋盤**：24 格 = 起點、黑煙工廠（黑煙 +20）、森林議會（休息）、碳稅局（繳黑煙 × 10）、2 格機會、18 塊綠能保護區（6 色系 × 3 塊，基礎價 800～1,800）。
+- **保護區**：踩到空地可以買，自己的地可以升級（最高 3 級，每級花基礎價的一半）；過路費 = 基礎價 / 5 × 等級；**每次擲骰前，地主依持有地塊等級總和產出 cTON**。
+- **閃電貸 `flashCombo`**：借款（上限 30,000，利息 5%），同一筆交易內最多發動 2 個技能（集齊同色系 → 微電網共鳴：利息 3%、解鎖第 3 個技能槽），最後還不出本息就 `revert RepayFailed`，所有操作作廢。
+  - 吸血鬼攻擊：付 120% 地價給原地主，奪地並升 1 級（黑煙 +40）
+  - Rug Pull：拆掉自己 **2 級以上**的地，變現 1.5 倍基礎價（黑煙 +30）。限 2 級以上是為了避免「買地 → 抽池」無限套利
+  - 劫富濟貧：付 300，向首富徵收 10% 平分給其他人（黑煙 +30）
+  - 持有任何保護區時，技能產生的黑煙減半（排碳防禦護盾）；每次借款另外 +20 黑煙
+- **碳債鎖定**：黑煙 > 100 不能擲骰，只能交易、銷毀碳權或直接結束回合。
+- **碳權交易所（固定匯率 MVP）**：買 200／賣 150。庫存只來自玩家賣出，所以碳權供給掌握在地主手上。
+- **Retire 永久銷毀**：每片抵銷 25 黑煙、補貼 300 松果、累積 1 點治理聲譽。
+- **勝利條件**：松果 ≥ 50,000（資本家）／累計銷毀 ≥ 20 片（淨零霸主）／20 回合結束時松果最多。
+- **回合超時**：45 秒沒結束回合，任何同房玩家都可以按「跳過」。
+- **森林議會 DAO**：第 3、6、9…回合可以提案（每回合限一案），投票權重 = 1 + 已銷毀碳權數，回合結束後任何人都可以執行。
+  - 法案 0：向黑煙最高的玩家徵收 25% 松果，平分給其他人
+  - 法案 1：碳權銷毀補貼翻倍
+
+## 已知限制與下一步（對照企畫書）
+
+- [ ] 擲骰用 `block.prevrandao` 等區塊資料，**驗證者可以影響結果**；企畫書的 Commit-Reveal 還沒做
+- [ ] 交易所是固定匯率，還不是 x·y=k 的 AMM（改 `buyCarbon` / `sellCarbon` 的價格計算即可）
+- [ ] 沒有破產機制：付不出過路費時只會付光手上的錢
+- [ ] 「原子性回滾次數」只統計在玩家自己的瀏覽器（localStorage），因為 revert 的交易不會留下鏈上狀態
+- [ ] 前端交易一律給固定 gas 上限 3,000,000（擲骰結果會影響 gas，自動估算會不準）；部署到公開測試網前要重新評估
+- [ ] 合約目前集中在 MonopolyCore；企畫書的 FlashVault / ComboTemplates / CarbonAMM 可以之後再拆
+- [ ] 數值平衡還沒調過，請實際多玩幾局再改常數

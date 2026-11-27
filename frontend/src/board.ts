@@ -1,0 +1,77 @@
+// 棋盤定義：和 MonopolyCore.tileInfo() 保持一致
+export type TileKind = "start" | "property" | "chance" | "factory" | "council" | "carbonTax";
+
+export interface TileMeta {
+  id: number;
+  kind: TileKind;
+  name: string;
+  group: number;
+  price: number;
+  row: number;
+  col: number;
+}
+
+export const GROUPS = [
+  { name: "紅樹林", color: "#e76f51" },
+  { name: "竹林", color: "#f4a261" },
+  { name: "濕地", color: "#e9c46a" },
+  { name: "珊瑚礁", color: "#2a9d8f" },
+  { name: "高山草原", color: "#4895ef" },
+  { name: "雨林", color: "#9b5de5" },
+];
+
+export const PLAYER_COLORS = ["#ef476f", "#118ab2", "#06d6a0", "#ffb703"];
+
+const SPECIAL: Record<number, [TileKind, string]> = {
+  0: ["start", "起點"],
+  3: ["chance", "機會"],
+  6: ["factory", "黑煙工廠"],
+  12: ["council", "森林議會"],
+  15: ["chance", "機會"],
+  18: ["carbonTax", "碳稅局"],
+};
+
+// 7×7 外圈剛好 24 格：起點在右下角，逆時針前進
+function position(id: number): [number, number] {
+  if (id <= 6) return [6, 6 - id];
+  if (id <= 12) return [12 - id, 0];
+  if (id <= 18) return [0, id - 12];
+  return [id - 18, 6];
+}
+
+export const TILES: TileMeta[] = (() => {
+  const tiles: TileMeta[] = [];
+  let propIdx = 0;
+  for (let id = 0; id < 24; id++) {
+    const [row, col] = position(id);
+    const sp = SPECIAL[id];
+    if (sp) {
+      tiles.push({ id, kind: sp[0], name: sp[1], group: -1, price: 0, row, col });
+    } else {
+      const group = Math.floor(propIdx / 3);
+      tiles.push({
+        id,
+        kind: "property",
+        name: `${GROUPS[group].name}${(propIdx % 3) + 1}`,
+        group,
+        price: 800 + group * 200,
+        row,
+        col,
+      });
+      propIdx++;
+    }
+  }
+  return tiles;
+})();
+
+export const tileValue = (t: TileMeta, level: number) =>
+  level === 0 ? t.price : t.price + (t.price / 2) * (level - 1);
+export const rentOf = (t: TileMeta, level: number) => (t.price / 5) * level;
+
+export const SKILLS = [
+  { id: 0, name: "吸血鬼攻擊", desc: "付 120% 價值給屋主，強制奪地並升 1 級（黑煙 +40）", needsTarget: true },
+  { id: 1, name: "地毯式抽池 Rug Pull", desc: "拆掉自己 2 級以上的地，變現 1.5 倍基礎價（黑煙 +30）", needsTarget: true },
+  { id: 2, name: "劫富濟貧", desc: "付 300，向首富徵收 10% 平分給其他人（黑煙 +30）", needsTarget: false },
+];
+
+export const BILLS = ["對黑煙王徵收 25% 重稅", "碳權銷毀補貼翻倍"];

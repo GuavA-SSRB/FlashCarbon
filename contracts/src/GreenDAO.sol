@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {MonopolyCore} from "./MonopolyCore.sol";
+
+/// @title 森林議會 GreenDAO
+/// @notice 每 3 回合（第 3、6、9…回合）開放一次快速投票。
+///         投票權重 = 1（每位玩家的基本票）+ 治理聲譽 veCarbon（累計銷毀的碳權數）。
+///         投票在提案的那一回合內進行，回合結束後任何人都可以執行通過的法案。
+/// @dev 刻意不用 OpenZeppelin Governor：它以區塊數計時、需要 Timelock 與可轉讓的投票代幣，
+///      不符合「回合制 + 不可轉讓聲譽」的遊戲節奏。這個合約約百行，方便在報告中逐行解釋。
+contract GreenDAO {
+    enum Bill {
+        HeavyTax, // 對黑煙王徵收 25% 重稅
+        DoubleSubsidy // 碳權銷毀補貼翻倍
+    }
+
+    struct Proposal {
+        uint256 roomId;
+        Bill bill;
+        uint16 round;
+        address proposer;
+        uint256 yes;
+        uint256 no;
+        bool executed;
+    }
+
+    uint256 public constant VOTE_EVERY = 3;
+
+    MonopolyCore public immutable core;
+    uint256 public proposalCount;
+    mapping(uint256 => Proposal) public proposals;
+    mapping(uint256 => mapping(address => bool)) public hasVoted;
+    /// @notice 每個房間每一回合只能有一個提案
+    mapping(uint256 => mapping(uint16 => uint256)) public proposalOfRound;
+
+    event Proposed(uint256 indexed proposalId, uint256 indexed roomId, Bill bill, address proposer, uint16 round);
+    event Voted(uint256 indexed proposalId, address indexed voter, bool support, uint256 weight);
+    event Executed(uint256 indexed proposalId, bool passed);
+
+    error NotPlayer();
+    error NotCouncilRound(uint16 round);
+    error AlreadyProposed();
+    error VotingClosed();
+    error AlreadyVoted();
+    error VotingStillOpen();
+    error AlreadyExecuted();
+    error BadProposal();
+
+    constructor(MonopolyCore core_) {
+        core = core_;
+    }
+
+    function propose(uint256 roomId, Bill bill) external returns (uint256 id) {
+        if (!core.isPlayer(roomId, msg.sender)) revert NotPlayer();
+        if (core.roomStatus(roomId) != MonopolyCore.Status.Playing) revert VotingClosed();
+        uint16 round = core.currentRound(roomId);
+        if (round % VOTE_EVERY != 0) revert NotCouncilRound(round);
+        if (proposalOfRound[roomId][round] != 0) revert AlreadyProposed();
+
+        id = ++proposalCount;
+        proposals[id] = Proposal(roomId, bill, round, msg.sender, 0, 0, false);
+        proposalOfRound[roomId][round] = id;
+        emit Proposed(id, roomId, bill, msg.sender, round);
+    }
+
+    function votingPower(uint256 roomId, address voter) public view returns (uint256) {
+        if (!core.isPlayer(roomId, voter)) return 0;
+        return 1 + core.reputation(roomId, voter);
+    }
+
+    function vote(uint256 id, bool support) external {
+        Proposal storage p = proposals[id];
+        if (p.round == 0) revert BadProposal();
+        if (core.currentRound(p.roomId) != p.round) revert VotingClosed();
+        if (core.roomStatus(p.roomId) != MonopolyCore.Status.Playing) revert VotingClosed();
+        if (hasVoted[id][msg.sender]) revert AlreadyVoted();
+        uint256 w = votingPower(p.roomId, msg.sender);
+        if (w == 0) revert NotPlayer();
+
+        hasVoted[id][msg.sender] = true;
+        if (support) p.yes += w;
+        else p.no += w;
+        emit Voted(id, msg.sender, support, w);
+    }
+
+    /// @notice 回合結束後執行；贊成 > 反對才算通過
+    function execute(uint256 id) external {
+        Proposal storage p = proposals[id];
+        if (p.round == 0) revert BadProposal();
+        if (p.executed) revert AlreadyExecuted();
+        if (core.currentRound(p.roomId) <= p.round) revert VotingStillOpen();
+        p.executed = true;
+
+        bool passed = p.yes > p.no;
+        if (passed) {
+            if (p.bill == Bill.HeavyTax) core.applyHeavyTax(p.roomId);
+            else core.applyDoubleSubsidy(p.roomId);
+        }
+        emit Executed(id, passed);
+    }
+}

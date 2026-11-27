@@ -1,0 +1,7 @@
+node_modules/
+frontend/dist/
+contracts/out/
+contracts/cache/
+contracts/broadcast/*/31337/
+.env
+.claude/
