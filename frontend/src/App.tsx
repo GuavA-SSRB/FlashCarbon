@@ -432,9 +432,9 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
 }
 
 /// 買地投票分兩個階段：
-///   1. 投票：其他所有玩家投贊成／反對。沒人反對就直接結算
+///   1. 投票：其他所有玩家投贊成／反對。沒投票視同不反對；沒人反對（包含沒人投票）就直接通過
 ///   2. 賄選：有人反對時暫停，申請人可以吸收反對者的黑煙，對方收下就改投贊成
-/// 最後都用多數決（贊成 > 反對）決定能不能付松果買下
+/// 有人反對時，最後用多數決（贊成 > 反對，平手不通過）決定能不能付松果買下
 function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: bigint; busy: boolean; act: Act }) {
   const v = game.buyVote!;
   const [offers, setOffers] = useState<Record<string, string>>({});
@@ -472,7 +472,7 @@ function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: big
       <div className="muted small">
         {bribing
           ? "申請人可以向反對者開價：吸收對方的黑煙，對方收下就改投贊成。最後多數決，贊成比反對多才通過。"
-          : "所有人投票。沒人反對就直接通過；有人反對就暫停，進入賄選階段（每人每 2 回合只能賄選一次）。"}
+          : "所有人投票，沒投視同不反對。沒人反對（包含沒人投票）就直接通過；有人反對就暫停，進入賄選階段（每人每 2 回合只能賄選一次）。"}
       </div>
 
       {v.voters.map((x) => (

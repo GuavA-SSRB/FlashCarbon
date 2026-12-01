@@ -405,7 +405,9 @@ contract MonopolyCore {
             revert NoBuyVote();
         }
 
-        bool passed = v.yes > v.no; // 多數決；平手或沒人投都算不通過
+        // 沒投票視同不反對：沒人反對（包含沒人投票）→ 通過；
+        // 有人反對 → 多數決，贊成 > 反對才通過，平手不通過
+        bool passed = v.no == 0 || v.yes > v.no;
         v.status = passed ? BuyStatus.Passed : BuyStatus.Rejected;
         if (passed) {
             if (r.owners[v.tile] != address(0)) revert NotForSale();

@@ -279,12 +279,17 @@ contract FlashCarbonTest is Test {
         assertEq(owners[T1], alice);
     }
 
-    function test_NoVotesMeansRejected() public {
+    /// @notice 時間到、沒有人投票 → 沒投票視同不反對，直接通過並付松果
+    function test_NoVotesMeansPassed() public {
         _apply(T1);
         vm.warp(block.timestamp + 31);
         vm.prank(alice);
         core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Passed));
+        (address[24] memory owners,) = core.getBoard(room);
+        assertEq(owners[T1], alice);
+        assertEq(core.getPlayer(room, alice).chips, 10_000 - 800, "pays chips for the land");
+        assertEq(core.getPlayer(room, alice).lastBribeRound, 0, "no bribe used");
     }
 
     function test_ApplicantCannotVote() public {
