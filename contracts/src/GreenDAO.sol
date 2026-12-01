@@ -12,7 +12,7 @@ import {MonopolyCore} from "./MonopolyCore.sol";
 contract GreenDAO {
     enum Bill {
         HeavyTax, // 對黑煙王徵收 25% 重稅
-        DoubleSubsidy // 碳權銷毀補貼翻倍
+        CarbonLevy // 全面碳稅：3 回合內每人回合結束時繳「黑煙 × 5」
     }
 
     struct Proposal {
@@ -95,7 +95,7 @@ contract GreenDAO {
         bool passed = p.yes > p.no;
         if (passed) {
             if (p.bill == Bill.HeavyTax) core.applyHeavyTax(p.roomId);
-            else core.applyDoubleSubsidy(p.roomId);
+            else core.applyCarbonLevy(p.roomId);
         }
         emit Executed(id, passed);
     }
