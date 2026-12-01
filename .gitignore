@@ -6,3 +6,4 @@ contracts/broadcast/*/31337/
 .env
 .claude/
 frontend/src/contracts/deployment.json
+anvil.log
