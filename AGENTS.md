@@ -34,8 +34,8 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 改了以下任何一邊，另一邊也要一起改：
 
-1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」，以及前端寫死的說明文字（例如 `App.tsx` 裡的利息、上限、手續費、銷毀補貼、碳權閃電貸的預估算法；`useGame.ts` 的 `MAX_PLAYERS`，以及 `board.ts` 的 `PLAYER_COLORS` 數量要等於 `MAX_PLAYERS`）。
-2. **AMM 報價**：`frontend/src/useGame.ts` 的 `quoteBuy`、`quoteSell` 和手續費必須和合約的 `quoteBuy`、`quoteSell`、`AMM_FEE_BPS` 算法一致（包含捨入方向）。
+1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`MAX_PLAYERS`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`；`board.ts` 的 `PLAYER_COLORS` 數量要等於 `MAX_PLAYERS`）。
+2. **AMM 報價**：`frontend/src/useGame.ts` 的 `quoteBuy`、`quoteSell` 和手續費必須和合約的 `quoteBuy`、`quoteSell`、`AMM_FEE_BPS` 算法一致（包含捨入方向）。兩個交易所共用同一套算法；`board.ts` 的 `poolOfTile`（第 0～11 格森林、12～23 格城市）要和合約的 `poolOfTile` 一致。
 3. **棋盤**：`frontend/src/board.ts` 的格子、價格、`tileValue`、`rentOf` 必須和合約的 `tileInfo`、`tileValue`、`rentOf` 一致。
 4. **錯誤訊息**：合約新增 custom error 時，要在 `frontend/src/chain.ts` 的錯誤翻譯表補上中文訊息。
 5. **測試數量**：README 專案結構寫了測試數量，新增或刪除測試時一起更新。
@@ -46,6 +46,8 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 - 每個規則變更都要在 `contracts/test/FlashCarbon.t.sol` 補測試。測試合約用 `h_` 開頭的 helper（`h_setChips`、`h_setSmoke`、`h_setTile` 等）直接設定狀態，不要為了測試去改正式合約的權限。
 - 驗證 revert 用 `vm.expectRevert(abi.encodeWithSelector(...))`，連參數一起檢查。
 - 閃電貸 `flashCombo` 和碳權閃電貸 `carbonFlash` 都靠整筆交易 revert 來保證原子性，修改時要確認「還不出錢 → 所有狀態（含黑煙、池子）回滾」的測試仍然通過。
+- `carbonFlash` 結束時玩家的碳權數量必須和開始時一樣（`CarbonChanged`），它只能用來跨池套利；不要讓它變成繞過「一般買賣只能在所在半邊交易所」的後門。
+- 淨零勝利只在自己的回合結束時（`_settleTurnEnd`，含被跳過的回合）判定；資本家勝利在 `_checkWin` 隨時判定。新增會讓松果增加的行動時，記得呼叫 `_checkWin`。
 - 碳債鎖定（黑煙 > `SMOKE_LOCK`）時只能交易、銷毀碳權、用碳權閃電貸或結束回合；新增「目前玩家的主動行動」時，要決定是否也受鎖定限制。
 - 合約之間的權限：`CarbonToken` 只聽 `MonopolyCore`（`setGame`），法案只能由 `GreenDAO` 呼叫（`NotDao`）。
 
