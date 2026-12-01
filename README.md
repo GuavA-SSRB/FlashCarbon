@@ -32,7 +32,28 @@ git submodule update --init --recursive
 npm run setup
 ```
 
-## 每次開發／展示：開三個終端機
+## 每次開發／展示：一個指令
+
+```powershell
+npm start
+```
+
+會依序做完這些事：
+
+1. 檢查 8545 埠：已經有 Anvil 在跑（例如上次沒關）就停下來，告訴你怎麼關掉舊的
+2. 啟動本機鏈 Anvil（參數和 `npm run chain` 相同），等它可以回應
+3. 部署合約，並把地址和 ABI 寫進前端（和 `npm run deploy` 相同；第一次要編譯，約 40 秒）
+4. 啟動前端
+
+看到「開發環境已啟動」後，打開 <http://localhost:5173>。要結束時按 **Ctrl+C**，會一起關掉 Anvil 和前端。
+
+Anvil 會把每一個 RPC 呼叫都印出來，所以 `npm start` 把它的紀錄寫到根目錄的 `anvil.log`（已加入 `.gitignore`），終端機只顯示部署和前端的訊息。
+
+> **Anvil 每次啟動都是全新的鏈，舊房間會消失**：`npm start` 每次都會重開 Anvil 並重新部署，新的合約裡沒有任何房間，要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開，前端會自動讀到新的合約地址。
+
+### 進階：分開執行
+
+想讓 Anvil 一直開著、只重新部署或只重開前端時，可以開三個終端機分別執行：
 
 ```powershell
 npm run chain
@@ -48,11 +69,11 @@ npm run dev
 
 1. `npm run chain`：啟動本機鏈 Anvil（保持開著）。加了 `--block-time 1`，沒有交易時也每秒自動出一個區塊，讓鏈上的 `block.timestamp` 跟著現實時間走；否則投票 30 秒、回合 45 秒的超時判斷會卡住（見 issue #3）
 2. `npm run deploy`：部署合約，並把地址和 ABI 寫進前端（**Anvil 每次重開都要重新部署**）
-3. `npm run dev`：啟動前端，打開 http://localhost:5173
+3. `npm run dev`：啟動前端，打開 <http://localhost:5173>
 
-> **clone 之後一定要先 deploy**：`frontend/src/contracts/deployment.json`（合約地址）已經加入 `.gitignore`，由 `npm run deploy` 產生，不會跟著 Git 下載。沒部署過就跑 `npm run dev`，前端會因為找不到 `deployment.json` 而打不開。
+> **clone 之後一定要先 deploy**：`frontend/src/contracts/deployment.json`（合約地址）已經加入 `.gitignore`，由部署產生，不會跟著 Git 下載。用 `npm start` 會自動部署；分開執行時，沒部署過就跑 `npm run dev`，前端會因為找不到 `deployment.json` 而打不開。
 >
-> **Anvil 重開或重新部署後，舊房間會消失**：新部署的合約是全新的，裡面沒有任何房間，要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開，前端會自動讀到新的合約地址。
+> **Anvil 重開或重新部署後，舊房間會消失**：要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開。
 
 在同一台電腦開 2～4 個瀏覽器分頁，每個分頁就是一位玩家。
 同一個 Wi-Fi 的其他電腦可以打開 `http://<主機的 IP>:5173`，前端會自動連到主機的 Anvil（Windows 防火牆可能要允許 5173 和 8545 埠）。
@@ -74,9 +95,10 @@ npm run test
   官方安裝腳本是 bash 腳本，PowerShell 跑不了。請打開 Git Bash，執行 `curl -L https://foundry.paradigm.xyz | bash`，重開 Git Bash 後再執行 `foundryup`。執行檔會裝在 `~/.foundry/bin`，npm 腳本會自動找到。
 - **PowerShell 打 npm 出現「因為這個系統上已停用指令碼執行」**
   這是 PowerShell 的執行原則擋住了 `npm.ps1`。執行一次 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 即可；或改用 `npm.cmd run chain` 這種寫法，或在 cmd / Git Bash 裡跑。
-- **`npm run chain` 說 8545 埠已被占用**
-  通常是之前的 Anvil 還沒關。用 `netstat -ano | findstr :8545` 找到 PID，再用 `taskkill /PID <PID> /F` 關掉。部署腳本和前端都固定連 8545，不建議改埠號。
-- **第一次 `npm run deploy` 好像卡住**
+- **`npm start` 或 `npm run chain` 說 8545 埠已被占用**
+  通常是之前的 Anvil 還沒關（例如另一個終端機還開著 `npm run chain` 或 `npm start`），先到那個視窗按 Ctrl+C。找不到的話，用 `netstat -ano | findstr :8545` 找到 PID（最後一欄），再用 `taskkill /PID <PID> /T /F` 關掉。部署腳本和前端都固定連 8545，不建議改埠號。
+  `npm start` 也會檢查 5173 埠：被之前的前端占住時會停下來，用同樣的方法關掉（把 8545 換成 5173）。
+- **第一次 `npm start` 或 `npm run deploy` 好像卡住**
   第一次要編譯所有合約（含 OpenZeppelin），大約要 40 秒，等它跑完就好。之後有快取，會快很多。
 - **部署後切換分支，Git 說 `abis.ts` 或 `deployment.json` 會被覆蓋**
   `npm run deploy` 會重新產生 `frontend/src/contracts/abis.ts`（有版本控制）和 `deployment.json`（已被忽略，但舊分支可能還在追蹤它）。切分支前先 `git restore frontend/src/contracts/abis.ts`，並刪掉 `frontend/src/contracts/deployment.json`，切過去之後再重新 `npm run deploy`。
@@ -101,7 +123,7 @@ Blockchain_final/
 │       ├── chain.ts           viem 連線、Burner Wallet、錯誤訊息翻譯
 │       ├── board.ts           棋盤 24 格定義（與合約 tileInfo 一致）
 │       └── contracts/         部署後自動產生的地址與 ABI
-└── scripts/                   ABI 同步、Foundry 指令包裝
+└── scripts/                   一鍵啟動（start.mjs）、ABI 同步、Foundry 指令包裝
 ```
 
 ## 目前實作的規則（數值都在 `MonopolyCore.sol` 最上方的常數）
