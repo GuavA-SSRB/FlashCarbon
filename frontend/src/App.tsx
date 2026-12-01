@@ -332,7 +332,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   return (
     <div className="card actions">
       <h3>{myTurn ? "👉 輪到你了" : "等待其他玩家…（仍可交易碳權、投票）"}</h3>
-      {locked && <div className="toast bad">黑煙超過 100，擲骰被鎖定！買入碳權並銷毀，或直接結束回合。</div>}
+      {locked && <div className="toast bad">黑煙超過 100，擲骰和閃電貸被鎖定！買入碳權並銷毀，或直接結束回合。</div>}
 
       <div className="row">
         <button disabled={busy || !myTurn || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
@@ -396,7 +396,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
             </button>
           )}
           <button
-            disabled={busy || !myTurn}
+            disabled={busy || !myTurn || locked}
             onClick={() =>
               act(
                 "閃電貸組合技",

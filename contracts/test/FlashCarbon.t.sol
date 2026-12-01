@@ -528,6 +528,21 @@ contract FlashCarbonTest is Test {
         vm.stopPrank();
     }
 
+    /// @notice 碳債鎖定時也不能借閃電貸發動技能，銷毀碳權降到 100 以下才解鎖
+    function test_SmokeLockBlocksFlashCombo() public {
+        core.h_setSmoke(room, alice, 120);
+        core.h_setChips(room, bob, 20_000); // bob 是首富，劫富濟貧有對象
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.SmokeLocked.selector, 120));
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.RobinHood, 0));
+
+        core.h_giveCarbon(alice, 1);
+        vm.startPrank(alice);
+        core.retireCarbon(room, 1); // 120 - 25 = 95
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.RobinHood, 0)); // 解鎖了
+        vm.stopPrank();
+    }
+
     function test_LandlordProducesCarbon() public {
         core.h_setTile(room, T1, alice, 2);
         core.h_setTile(room, T5, alice, 1);

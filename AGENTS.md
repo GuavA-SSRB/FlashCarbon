@@ -1,0 +1,61 @@
+# AGENTS.md
+
+給 AI coding agent（Claude Code、Codex、Cursor 等）的專案規則。安裝與遊戲規則請看 [README.md](README.md)，這裡只寫改程式時容易出錯的地方。
+
+## 專案概要
+
+FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專案。
+
+- `contracts/`：Foundry 專案（Solidity 0.8.28、OpenZeppelin 5）。`contracts/lib/` 是 git submodule，**不要修改**。
+- `frontend/`：Vite + React 19 + TypeScript + viem，用 Burner Wallet 連本機 Anvil（chainId 31337）。
+- `scripts/`：`start.mjs`（一鍵啟動）、`sync-abi.mjs`（ABI 同步）、`foundry.mjs`（Foundry 指令包裝）。
+
+## 常用指令（都在根目錄執行）
+
+| 目的 | 指令 |
+|---|---|
+| 合約測試 | `npm run test` |
+| 前端型別檢查 | `npm --prefix frontend run typecheck` |
+| 部署並同步 ABI（需要 Anvil 在跑） | `npm run deploy` |
+| 全部啟動 | `npm start` |
+
+- **一律透過 npm 腳本或 `node scripts/foundry.mjs forge …` 呼叫 Foundry**，不要直接打 `forge` / `anvil`：Windows 上裝了 Laravel Herd 時，PATH 裡的 `forge` 會是 Laravel Forge CLI。
+- 提交前至少跑過 `npm run test` 和 typecheck，兩者都要通過。
+- typecheck 需要 `frontend/src/contracts/deployment.json` 存在（`chain.ts` 會 import 它）。剛 clone、還沒部署過時，會出現 `Cannot find module './contracts/deployment.json'`，這不是程式錯誤：先 `npm run chain` 再 `npm run deploy` 產生它，或直接跑一次 `npm start`。
+
+## 自動產生的檔案
+
+- `frontend/src/contracts/abis.ts`：由 `scripts/sync-abi.mjs` 產生，**不要手動修改**。改了合約的函式、事件或 error 簽章後，要跑 `npm run deploy` 重新產生，並把新的 `abis.ts` 一起提交（固定 LF 換行，見 `.gitattributes`）。
+- `frontend/src/contracts/deployment.json`：由 `contracts/script/Deploy.s.sol` 產生，已被 `.gitignore`，**不要加入版本控制**。
+- `frontend/dist/`、`contracts/out/`、`contracts/cache/`、`anvil.log` 都是產物，不要提交。
+
+## 必須保持同步的地方
+
+改了以下任何一邊，另一邊也要一起改：
+
+1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」，以及前端寫死的說明文字（例如 `App.tsx` 裡的利息、上限、交易所價格）。
+2. **棋盤**：`frontend/src/board.ts` 的格子、價格、`tileValue`、`rentOf` 必須和合約的 `tileInfo`、`tileValue`、`rentOf` 一致。
+3. **錯誤訊息**：合約新增 custom error 時，要在 `frontend/src/chain.ts` 的錯誤翻譯表補上中文訊息。
+4. **測試數量**：README 專案結構寫了測試數量，新增或刪除測試時一起更新。
+5. **企畫書差距**：README「已知限制與下一步」是對照企畫書的待辦清單，完成或新增限制時要更新。
+
+## 合約慣例
+
+- 每個規則變更都要在 `contracts/test/FlashCarbon.t.sol` 補測試。測試合約用 `h_` 開頭的 helper（`h_setChips`、`h_setSmoke`、`h_setTile` 等）直接設定狀態，不要為了測試去改正式合約的權限。
+- 驗證 revert 用 `vm.expectRevert(abi.encodeWithSelector(...))`，連參數一起檢查。
+- 閃電貸 `flashCombo` 靠整筆交易 revert 來保證原子性，修改時要確認「還不出錢 → 所有狀態（含黑煙）回滾」的測試仍然通過。
+- 碳債鎖定（黑煙 > `SMOKE_LOCK`）時只能交易、銷毀碳權或結束回合；新增「目前玩家的主動行動」時，要決定是否也受鎖定限制。
+- 合約之間的權限：`CarbonToken` 只聽 `MonopolyCore`（`setGame`），法案只能由 `GreenDAO` 呼叫（`NotDao`）。
+
+## 前端慣例
+
+- 交易一律帶固定的 `GAS_LIMIT`（見 `chain.ts` 註解：擲骰結果會影響 gas，自動估算不準），不要改成自動估算。
+- 前端每秒輪詢鏈上狀態（`useGame.ts`），不要改成依賴 WebSocket 或事件訂閱。
+- Burner Wallet 私鑰存在 sessionStorage，每個分頁一位玩家；不要改成 localStorage，否則同一個瀏覽器的分頁會共用錢包。
+- RPC 位址由 `location.hostname` 推出（區網其他電腦也能連），不要寫死 `localhost`。
+
+## 寫作慣例
+
+- 程式註解、UI 文字、commit 訊息、PR 說明都用**繁體中文**，用語跟現有程式一致（松果、黑煙、碳權葉片 cTON、保護區、森林議會）。
+- commit 訊息一行說清楚做了什麼，例如「新增拒絕賄賂功能，反對者可以明確維持反對」。
+- 用 feature branch 開 PR，不要直接推到 main。
