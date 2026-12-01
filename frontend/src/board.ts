@@ -75,3 +75,6 @@ export const SKILLS = [
 ];
 
 export const BILLS = ["對黑煙王徵收 25% 重稅", "碳權銷毀補貼翻倍"];
+
+/// 買地申請的投票秒數，和 MonopolyCore.BUY_VOTE_WINDOW 一致
+export const BUY_VOTE_WINDOW = 30;
