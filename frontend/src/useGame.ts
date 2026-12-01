@@ -299,6 +299,8 @@ function describe(name: string, args: any, g: GameView): string {
       return `💰 ${n(args.applicant)} 向 ${n(args.voter)} 開價：吸收他 ${args.smoke} 點黑煙，換他改投贊成`;
     case "BribeAccepted":
       return `🤝 ${n(args.voter)} 收下賄賂，${args.smoke} 點黑煙轉給 ${n(args.applicant)}，反對改成贊成`;
+    case "BribeRejected":
+      return `❌ ${n(args.voter)} 拒絕了 ${n(args.applicant)} 的賄賂，維持反對`;
     case "BuyResolved":
       return `🏗️ 買地投票${args.passed ? "通過" : "沒通過"}（贊成 ${args.yes} / 反對 ${args.no}）`;
     case "GameFinished":

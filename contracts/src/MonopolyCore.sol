@@ -167,6 +167,7 @@ contract MonopolyCore {
     event BribeAccepted(
         uint256 indexed roomId, uint256 indexed voteId, address indexed voter, address applicant, uint256 smoke
     );
+    event BribeRejected(uint256 indexed roomId, uint256 indexed voteId, address indexed voter, address applicant);
     event BuyResolved(uint256 indexed roomId, uint256 indexed voteId, bool passed, uint8 yes, uint8 no);
     event GameFinished(uint256 indexed roomId, address indexed winner, WinType winType);
 
@@ -317,7 +318,8 @@ contract MonopolyCore {
     //   2. 申請人 resolveBuy：
     //      - 沒有人反對 → 直接結算，不進入賄選
     //      - 有人反對，而且申請人這 2 回合還沒賄選過 → 暫停，進入賄選階段（30 秒）
-    //   3. 賄選階段：申請人 offerBribe 向反對者開價；反對者 acceptBribe 收下，反對票就改成贊成
+    //   3. 賄選階段：申請人 offerBribe 向反對者開價；反對者 acceptBribe 收下，反對票就改成贊成；
+    //      或 rejectBribe 拒絕，開價清掉、維持反對，申請人可以在時間內重新開價
     //   4. 申請人再按一次 resolveBuy：多數決，贊成 > 反對 才付松果買下
     // 賄款是黑煙不是松果：申請人吸收收賄者的黑煙。收賄者甩掉碳債，申請人自己扛風險。
 
@@ -383,6 +385,18 @@ contract MonopolyCore {
         address applicant = r.players[r.currentIdx];
         _addSmoke(roomId, states[roomId][applicant], applicant, moved);
         emit BribeAccepted(roomId, v.id, msg.sender, applicant, moved);
+    }
+
+    /// @notice 反對者拒絕賄賂：清掉申請人給自己的開價，票維持反對、黑煙不動。
+    ///         申請人在賄選階段時間內可以再用 offerBribe 重新開價。
+    function rejectBribe(uint256 roomId) external playing(roomId) onlyJoined(roomId) {
+        BuyVote storage v = _buyStage(roomId, BuyStatus.Bribing);
+        if (ballots[v.id][msg.sender] != Ballot.No) revert NotObjector();
+        if (bribeOffer[v.id][msg.sender] == 0) revert NoBribe();
+
+        bribeOffer[v.id][msg.sender] = 0;
+        Room storage r = rooms[roomId];
+        emit BribeRejected(roomId, v.id, msg.sender, r.players[r.currentIdx]);
     }
 
     /// @notice 申請人結算目前的階段。

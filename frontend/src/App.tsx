@@ -527,9 +527,14 @@ function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: big
       ) : mine.ballot === "No" ? (
         <div className="row">
           {mine.offer > 0n ? (
-            <button disabled={busy || left === 0} onClick={() => act("收下賄賂", c("acceptBribe", [roomId, mine.offer]))}>
-              🤝 收下賄賂：甩掉 {mine.offer.toString()} 點黑煙，改投贊成
-            </button>
+            <>
+              <button disabled={busy || left === 0} onClick={() => act("收下賄賂", c("acceptBribe", [roomId, mine.offer]))}>
+                🤝 收下賄賂：甩掉 {mine.offer.toString()} 點黑煙，改投贊成
+              </button>
+              <button disabled={busy || left === 0} onClick={() => act("拒絕賄賂", c("rejectBribe", [roomId]))}>
+                ❌ 拒絕，維持反對
+              </button>
+            </>
           ) : (
             <span className="muted">等申請人開價…（不收就維持反對）</span>
           )}
