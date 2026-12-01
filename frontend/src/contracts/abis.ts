@@ -14,6 +14,19 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "AMM_FEE_BPS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "BOARD_SIZE",
     "inputs": [],
     "outputs": [
@@ -41,32 +54,6 @@ export const monopolyAbi = [
   {
     "type": "function",
     "name": "BUY_VOTE_WINDOW",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "CARBON_BUY_PRICE",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "CARBON_SELL_PRICE",
     "inputs": [],
     "outputs": [
       {
@@ -145,6 +132,32 @@ export const monopolyAbi = [
   {
     "type": "function",
     "name": "MAX_ROUNDS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "POOL_START_CARBON",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "POOL_START_CHIPS",
     "inputs": [],
     "outputs": [
       {
@@ -409,6 +422,11 @@ export const monopolyAbi = [
         "name": "amount",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "maxCost",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
@@ -460,6 +478,70 @@ export const monopolyAbi = [
         "name": "",
         "type": "address",
         "internalType": "contract CarbonToken"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "carbonFlash",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "borrow",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "actions",
+        "type": "tuple[]",
+        "internalType": "struct MonopolyCore.CarbonAction[]",
+        "components": [
+          {
+            "name": "op",
+            "type": "uint8",
+            "internalType": "enum MonopolyCore.CarbonOp"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "limit",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "carbonFlashRound",
+    "inputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
@@ -713,6 +795,30 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "getPool",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "carbonReserve",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "chipsReserve",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getRoom",
     "inputs": [
       {
@@ -848,6 +954,54 @@ export const monopolyAbi = [
     "outputs": [
       {
         "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "quoteBuy",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "cost",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "quoteSell",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "gain",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -1002,6 +1156,11 @@ export const monopolyAbi = [
       },
       {
         "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minGain",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -1400,6 +1559,43 @@ export const monopolyAbi = [
         "type": "bool",
         "indexed": false,
         "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CarbonFlash",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "player",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "borrow",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "fee",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "actions",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -1940,6 +2136,11 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
+    "name": "CarbonFlashUsed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "InsufficientCarbon",
     "inputs": []
   },
@@ -2026,6 +2227,11 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
+    "name": "PoolDepleted",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "RepayFailed",
     "inputs": [
       {
@@ -2044,6 +2250,22 @@ export const monopolyAbi = [
     "type": "error",
     "name": "RoomFull",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "Slippage",
+    "inputs": [
+      {
+        "name": "limit",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "actual",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

@@ -599,21 +599,188 @@ contract FlashCarbonTest is Test {
         assertEq(carbon.balanceOf(alice), 3);
     }
 
-    function test_CarbonExchange() public {
+    // ───────────── 碳權交易所（x·y=k AMM） ─────────────
+
+    uint256 constant ANY = type(uint256).max;
+
+    function _pool() internal view returns (uint256 c, uint256 y) {
+        return core.getPool(room);
+    }
+
+    function _flash1(MonopolyCore.CarbonOp op, uint256 amount, uint256 limit)
+        internal
+        pure
+        returns (MonopolyCore.CarbonAction[] memory a)
+    {
+        a = new MonopolyCore.CarbonAction[](1);
+        a[0] = MonopolyCore.CarbonAction(op, amount, limit);
+    }
+
+    function _buyRetire(uint256 amount) internal pure returns (MonopolyCore.CarbonAction[] memory a) {
+        a = new MonopolyCore.CarbonAction[](2);
+        a[0] = MonopolyCore.CarbonAction(MonopolyCore.CarbonOp.Buy, amount, ANY);
+        a[1] = MonopolyCore.CarbonAction(MonopolyCore.CarbonOp.Retire, amount, 0);
+    }
+
+    function test_PoolSeededAtStart() public view {
+        (uint256 c, uint256 y) = _pool();
+        assertEq(c, 40);
+        assertEq(y, 8_000);
+        assertEq(carbon.balanceOf(address(core)), 40);
+    }
+
+    /// @notice 買 2 片：ceil(8000×2/38) = 422，加 1% 手續費 ceil(4.22) = 5 → 427；再買一次更貴
+    function test_BuyCarbonFollowsCurve() public {
+        vm.prank(bob);
+        core.buyCarbon(room, 2, ANY);
+        assertEq(carbon.balanceOf(bob), 2);
+        assertEq(core.getPlayer(room, bob).chips, 10_000 - 427);
+        (uint256 c, uint256 y) = _pool();
+        assertEq(c, 38);
+        assertEq(y, 8_427);
+        assertGt(core.quoteBuy(room, 2), 427);
+    }
+
+    /// @notice 賣 5 片：floor(8000×5/45) = 888，扣手續費 ceil(8.88) = 9 → 879
+    function test_SellCarbonFollowsCurve() public {
         core.h_giveCarbon(alice, 5);
         vm.prank(alice);
-        core.sellCarbon(room, 5);
-        assertEq(core.getPlayer(room, alice).chips, 10_000 + 750);
-        assertEq(carbon.balanceOf(address(core)), 5);
+        core.sellCarbon(room, 5, 0);
+        assertEq(core.getPlayer(room, alice).chips, 10_000 + 879);
+        (uint256 c, uint256 y) = _pool();
+        assertEq(c, 45);
+        assertEq(y, 7_121);
+    }
 
-        vm.prank(bob);
-        core.buyCarbon(room, 2);
-        assertEq(carbon.balanceOf(bob), 2);
-        assertEq(core.getPlayer(room, bob).chips, 10_000 - 400);
+    /// @notice 買了馬上賣回去一定虧，池子的 k 只會變大
+    function test_RoundTripNeverProfits() public {
+        (uint256 c0, uint256 y0) = _pool();
+        vm.startPrank(bob);
+        core.buyCarbon(room, 5, ANY);
+        core.sellCarbon(room, 5, 0);
+        vm.stopPrank();
+        assertLt(core.getPlayer(room, bob).chips, 10_000);
+        (uint256 c1, uint256 y1) = _pool();
+        assertGt(c1 * y1, c0 * y0);
+    }
 
+    function test_BuySlippageReverts() public {
         vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.Slippage.selector, 426, 427));
+        core.buyCarbon(room, 2, 426);
+    }
+
+    function test_SellSlippageReverts() public {
+        core.h_giveCarbon(alice, 5);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.Slippage.selector, 880, 879));
+        core.sellCarbon(room, 5, 880);
+    }
+
+    function test_CannotDrainPool() public {
+        core.h_setChips(room, bob, 1_000_000);
+        vm.prank(bob);
+        vm.expectRevert(MonopolyCore.PoolDepleted.selector);
+        core.buyCarbon(room, 40, ANY);
+        vm.prank(bob);
+        core.buyCarbon(room, 39, ANY); // 留 1 片可以
+        (uint256 c,) = _pool();
+        assertEq(c, 1);
+    }
+
+    function test_SellNeedsCarbon() public {
+        vm.prank(alice);
         vm.expectRevert(MonopolyCore.InsufficientCarbon.selector);
-        core.buyCarbon(room, 10);
+        core.sellCarbon(room, 1, 0);
+    }
+
+    function test_PoolsSeparatePerRoom() public {
+        vm.prank(bob);
+        uint256 room2 = core.createRoom();
+        vm.prank(carol);
+        core.joinRoom(room2);
+        vm.prank(bob);
+        core.startGame(room2);
+
+        vm.prank(bob);
+        core.buyCarbon(room2, 10, ANY);
+        (uint256 c,) = _pool();
+        assertEq(c, 40); // 第一個房間不受影響
+        (uint256 c2,) = core.getPool(room2);
+        assertEq(c2, 30);
+    }
+
+    // ───────────── 碳權閃電貸 ─────────────
+
+    /// @notice 價格 200 < 補貼 300：借 2,000 → 買 7 片（1,714）→ 銷毀領 2,100 → 還 2,100，淨賺 286
+    function test_CarbonFlashArbitrage() public {
+        vm.prank(alice);
+        core.carbonFlash(room, 2_000, _buyRetire(7));
+        MonopolyCore.PlayerState memory p = core.getPlayer(room, alice);
+        assertEq(p.chips, 10_000 - 1_714 + 2_100 - 100);
+        assertEq(p.smoke, 0); // 30 + 20 - 175
+        assertEq(p.retired, 0); // 閃電貸裡的銷毀不計入淨零進度
+        (uint256 c, uint256 y) = _pool();
+        assertEq(c, 33);
+        assertEq(y, 8_000 + 1_714 + 100); // 買入付的松果 + 閃電貸手續費
+    }
+
+    /// @notice 還不出錢 → 整筆回滾：池子、黑煙、松果、碳權、使用次數全部還原
+    function test_CarbonFlashRevertsWhenCannotRepay() public {
+        core.h_setChips(room, alice, 0);
+        // 借 5,000、買 10 片花 2,694，手上剩 2,306，要還 5,250
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.RepayFailed.selector, 5_250, 2_306));
+        core.carbonFlash(room, 5_000, _flash1(MonopolyCore.CarbonOp.Buy, 10, ANY));
+
+        (uint256 c, uint256 y) = _pool();
+        assertEq(c, 40);
+        assertEq(y, 8_000);
+        assertEq(core.getPlayer(room, alice).smoke, 30);
+        assertEq(core.getPlayer(room, alice).chips, 0);
+        assertEq(carbon.balanceOf(alice), 0);
+        assertEq(core.carbonFlashRound(room, alice), 0);
+    }
+
+    function test_CarbonFlashOncePerRound() public {
+        vm.startPrank(alice);
+        core.carbonFlash(room, 1_000, _buyRetire(1));
+        vm.expectRevert(MonopolyCore.CarbonFlashUsed.selector);
+        core.carbonFlash(room, 1_000, _buyRetire(1));
+        vm.stopPrank();
+
+        core.h_setRound(room, 2);
+        vm.prank(alice);
+        core.carbonFlash(room, 1_000, _buyRetire(1));
+    }
+
+    /// @notice 不是自己的回合、而且被碳債鎖定，也能用碳權閃電貸自救
+    function test_CarbonFlashOffTurnRescuesSmokeLock() public {
+        core.h_setSmoke(room, bob, 150);
+        vm.prank(bob);
+        core.carbonFlash(room, 3_000, _buyRetire(3));
+        assertEq(core.getPlayer(room, bob).smoke, 95); // 150 + 20 - 75
+    }
+
+    function test_CarbonFlashRetireDoesNotWinNetZero() public {
+        core.h_giveCarbon(carol, 20);
+        vm.prank(carol);
+        core.carbonFlash(room, 0, _flash1(MonopolyCore.CarbonOp.Retire, 20, 0));
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing));
+        assertEq(core.getPlayer(room, carol).retired, 0);
+        assertEq(core.getPlayer(room, carol).chips, 10_000 + 6_000);
+    }
+
+    function test_CarbonFlashBorrowCappedByPool() public {
+        vm.prank(alice);
+        vm.expectRevert(MonopolyCore.BorrowTooLarge.selector);
+        core.carbonFlash(room, 8_001, _buyRetire(1));
+    }
+
+    function test_CarbonFlashSlippageReverts() public {
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.Slippage.selector, 426, 427));
+        core.carbonFlash(room, 1_000, _flash1(MonopolyCore.CarbonOp.Buy, 2, 426));
     }
 
     function test_NetZeroVictory() public {
@@ -630,7 +797,7 @@ contract FlashCarbonTest is Test {
         core.h_setChips(room, bob, 49_900);
         core.h_giveCarbon(bob, 1);
         vm.prank(bob);
-        core.sellCarbon(room, 1);
+        core.sellCarbon(room, 1, 0);
         (,,,,,, address winner, MonopolyCore.WinType wt,,) = core.getRoom(room);
         assertEq(winner, bob);
         assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));

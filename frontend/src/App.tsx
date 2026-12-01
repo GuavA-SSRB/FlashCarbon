@@ -2,7 +2,19 @@ import { useEffect, useState } from "react";
 import { decodeEventLog } from "viem";
 import { account, core, dao, ensureGas, explainError, GAS_LIMIT, publicClient, send, walletClient } from "./chain";
 import { BILLS, BUY_VOTE_WINDOW, GROUPS, PLAYER_COLORS, SKILLS, TILES, rentOf, tileValue } from "./board";
-import { MAX_PLAYERS, playerName, short, useGame, WIN_TYPES, type GameView } from "./useGame";
+import {
+  MAX_PLAYERS,
+  maxIn,
+  minOut,
+  playerName,
+  quoteBuy,
+  quoteSell,
+  short,
+  useGame,
+  WIN_TYPES,
+  type GameView,
+  type PlayerView,
+} from "./useGame";
 import { monopolyAbi } from "./contracts/abis";
 
 function readHashRoom(): bigint | null {
@@ -328,11 +340,16 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const canUpgrade = myTurn && game.rolled && hereOwner === account.address && game.levels[me.position] < 3;
   const locked = me.smoke > 100n;
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
+  const n = BigInt(amount || "0");
+  const buyQ = quoteBuy(game.pool, n);
+  const sellQ = quoteSell(game.pool, n);
 
   return (
     <div className="card actions">
       <h3>{myTurn ? "👉 輪到你了" : "等待其他玩家…（仍可交易碳權、投票）"}</h3>
-      {locked && <div className="toast bad">黑煙超過 100，擲骰和閃電貸被鎖定！買入碳權並銷毀，或直接結束回合。</div>}
+      {locked && (
+        <div className="toast bad">黑煙超過 100，擲骰和技能組合技被鎖定！買入碳權並銷毀、用碳權閃電貸自救，或直接結束回合。</div>
+      )}
 
       <div className="row">
         <button disabled={busy || !myTurn || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
@@ -410,24 +427,129 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
       </details>
 
       <details open>
-        <summary>🍃 碳權交易所（庫存 {game.inventory.toString()} 片｜買 200、賣 150｜銷毀補貼 {300 * game.subsidyMultiplier}）</summary>
+        <summary>
+          🍃 碳權交易所 x·y=k（現價約 {poolPrice(game)}｜池子 {game.pool.carbon.toString()} 片 / {game.pool.chips.toString()} 松果｜銷毀補貼{" "}
+          {300 * game.subsidyMultiplier}）
+        </summary>
         <div className="row">
           數量
           <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />
-          <button disabled={busy} onClick={() => act("買入碳權", c("buyCarbon", [roomId, BigInt(amount || "0")]))}>
-            買入
+          <button disabled={busy || buyQ === undefined} onClick={() => act("買入碳權", c("buyCarbon", [roomId, n, maxIn(buyQ!)]))}>
+            買入{buyQ !== undefined ? `（約 ${buyQ}）` : ""}
           </button>
-          <button disabled={busy} onClick={() => act("賣出碳權", c("sellCarbon", [roomId, BigInt(amount || "0")]))}>
-            賣出
+          <button disabled={busy || sellQ === undefined} onClick={() => act("賣出碳權", c("sellCarbon", [roomId, n, minOut(sellQ!)]))}>
+            賣出{sellQ !== undefined ? `（約 ${sellQ}）` : ""}
           </button>
-          <button disabled={busy} onClick={() => act("銷毀碳權", c("retireCarbon", [roomId, BigInt(amount || "0")]))}>
+          <button disabled={busy} onClick={() => act("銷毀碳權", c("retireCarbon", [roomId, n]))}>
             🌱 永久銷毀 Retire
           </button>
         </div>
+        <div className="muted small">買越多越貴、賣越多越便宜；手續費 1% 留在池子裡。送出時容許 2% 滑點，價格變動超過就整筆取消。</div>
       </details>
+
+      <CarbonFlashPanel game={game} me={me} roomId={roomId} busy={busy} act={act} />
 
       <Council game={game} roomId={roomId} busy={busy} act={act} />
     </div>
+  );
+}
+
+const poolPrice = (game: GameView) =>
+  game.pool.carbon > 0n ? (Number(game.pool.chips) / Number(game.pool.carbon)).toFixed(1) : "-";
+
+const CARBON_OPS = ["買入", "賣出", "銷毀"];
+
+/// 碳權閃電貸：從池子借松果，同一筆交易內買賣、銷毀碳權再還清。
+/// 不用等自己的回合、碳債鎖定時也能用；每人每回合 1 次；這裡的銷毀不計入淨零勝利進度。
+function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me: PlayerView; roomId: bigint; busy: boolean; act: Act }) {
+  const [borrow, setBorrow] = useState("2000");
+  const [steps, setSteps] = useState<{ op: number; amount: string }[]>([
+    { op: 0, amount: "3" },
+    { op: 2, amount: "3" },
+  ]);
+
+  // 依序模擬每一步（和合約同樣的算法），算出滑點上限與預估結果
+  const b = BigInt(borrow || "0");
+  const pool = { ...game.pool };
+  let delta = 0n;
+  let smoke = b > 0n ? 20n : 0n;
+  let problem = "";
+  const actions = steps.map((s) => {
+    const n = BigInt(s.amount || "0");
+    if (n === 0n) problem ||= "數量不能是 0";
+    if (s.op === 0) {
+      const q = quoteBuy(pool, n);
+      if (q === undefined) {
+        problem ||= "池子的碳權不夠買";
+        return { op: 0, amount: n, limit: 0n };
+      }
+      pool.carbon -= n;
+      pool.chips += q;
+      delta -= q;
+      return { op: 0, amount: n, limit: maxIn(q) };
+    }
+    if (s.op === 1) {
+      const q = quoteSell(pool, n) ?? 0n;
+      pool.carbon += n;
+      pool.chips -= q;
+      delta += q;
+      return { op: 1, amount: n, limit: minOut(q) };
+    }
+    delta += n * 300n * BigInt(game.subsidyMultiplier);
+    smoke -= n * 25n;
+    return { op: 2, amount: n, limit: 0n };
+  });
+  const fee = b === 0n ? 0n : (b * 5n - 1n) / 100n + 1n;
+  if (b > game.pool.chips) problem ||= `借款不能超過池子的松果存量 ${game.pool.chips}`;
+  const net = delta - fee;
+  const smokeAfter = me.smoke + smoke > 0n ? me.smoke + smoke : 0n;
+
+  return (
+    <details open={me.smoke > 100n}>
+      <summary>💧 碳權閃電貸：從池子借錢套利或自救（任何時候都能用，每回合 1 次）</summary>
+      <div className="row">
+        借款
+        <input value={borrow} onChange={(e) => setBorrow(e.target.value.replace(/\D/g, ""))} />
+        <span className="muted">手續費 5% 回到池子；借款時黑煙 +20；上限 = 池子的松果存量</span>
+      </div>
+      {steps.map((s, i) => (
+        <div className="row" key={i}>
+          <select value={s.op} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, op: +e.target.value } : x)))}>
+            {CARBON_OPS.map((name, k) => (
+              <option key={k} value={k}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <input
+            value={s.amount}
+            onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, amount: e.target.value.replace(/\D/g, "") } : x)))}
+          />
+          片
+          <button className="link" onClick={() => setSteps(steps.filter((_, j) => j !== i))}>
+            ✕
+          </button>
+        </div>
+      ))}
+      <div className="muted small">
+        {problem
+          ? `⚠️ ${problem}`
+          : `預估：松果 ${net >= 0n ? "+" : ""}${net}（含手續費 ${fee}），黑煙 ${me.smoke} → ${smokeAfter}。閃電貸裡銷毀的碳權不計入淨零勝利進度。`}
+      </div>
+      <div className="row">
+        {steps.length < 4 && (
+          <button className="secondary" onClick={() => setSteps([...steps, { op: 0, amount: "1" }])}>
+            ＋ 步驟
+          </button>
+        )}
+        <button
+          disabled={busy || game.carbonFlashUsed || problem !== "" || steps.length === 0}
+          onClick={() => act("碳權閃電貸", () => send({ ...core, functionName: "carbonFlash", args: [roomId, b, actions] }))}
+        >
+          {game.carbonFlashUsed ? "這回合已用過" : "💧 發動"}
+        </button>
+      </div>
+    </details>
   );
 }
 
@@ -610,7 +732,7 @@ function ReportCard({ game, roomId }: { game: GameView; roomId: bigint }) {
         <li>你在這台裝置上觸發的閃電貸「原子性回滾」：{readRollbacks(roomId)} 次 —— 回滾的交易不會留下任何鏈上狀態，就像從沒發生過。</li>
         <li>全場永久銷毀碳權：{totalRetired.toString()} 片；全場剩餘黑煙：{totalSmoke.toString()}</li>
         <li>
-          反思：本局的碳權只能由「地主」產出，而補貼又鼓勵銷毀 —— 真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？
+          反思：本局的碳權除了開局注入交易所的一批，只能由「地主」產出，而補貼又鼓勵銷毀 —— 真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？
         </li>
       </ul>
     </div>
