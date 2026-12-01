@@ -62,11 +62,42 @@ export interface GameView {
   players: PlayerView[];
   owners: Address[];
   levels: number[];
-  inventory: bigint;
+  pool: PoolView; // 這個房間的碳權池
+  carbonFlashUsed: boolean; // 我這回合已經用過碳權閃電貸
   current?: ProposalView; // 本回合的提案
   pending?: ProposalView; // 上一個議會回合、尚未執行的提案
   buyVote?: BuyVoteView; // 這回合的買地申請
 }
+
+/// 碳權池存量：價格 = chips / carbon
+export interface PoolView {
+  carbon: bigint;
+  chips: bigint;
+}
+
+// ───── x·y=k 報價：和合約 quoteBuy / quoteSell 的算法一致（捨入對池子有利） ─────
+export const AMM_FEE_BPS = 100n; // 合約 AMM_FEE_BPS：1% 手續費
+export const SLIPPAGE_BPS = 200n; // 前端送出交易時容許的滑點 2%
+
+const divUp = (a: bigint, b: bigint) => (a === 0n ? 0n : (a - 1n) / b + 1n);
+
+/// 買 amount 片要付多少松果；池子不夠（至少要留 1 片）時回傳 undefined
+export function quoteBuy(pool: PoolView, amount: bigint): bigint | undefined {
+  if (amount <= 0n || amount >= pool.carbon) return undefined;
+  const base = divUp(pool.chips * amount, pool.carbon - amount);
+  return base + divUp(base * AMM_FEE_BPS, 10_000n);
+}
+
+/// 賣 amount 片能拿到多少松果
+export function quoteSell(pool: PoolView, amount: bigint): bigint | undefined {
+  if (amount <= 0n) return undefined;
+  const gross = (pool.chips * amount) / (pool.carbon + amount);
+  return gross - divUp(gross * AMM_FEE_BPS, 10_000n);
+}
+
+/// 送出交易時的滑點保護：買最多多付 2%、賣最少少拿 2%
+export const maxIn = (cost: bigint) => cost + divUp(cost * SLIPPAGE_BPS, 10_000n);
+export const minOut = (gain: bigint) => gain - divUp(gain * SLIPPAGE_BPS, 10_000n);
 
 export interface LogLine {
   key: string;
@@ -119,10 +150,11 @@ async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs
 }
 
 async function loadGame(roomId: bigint): Promise<GameView> {
-  const [room, board, inventory] = await Promise.all([
+  const [room, board, pool, flashRound] = await Promise.all([
     publicClient.readContract({ ...core, functionName: "getRoom", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getBoard", args: [roomId] }),
-    publicClient.readContract({ ...carbon, functionName: "balanceOf", args: [addresses.core] }),
+    publicClient.readContract({ ...core, functionName: "getPool", args: [roomId] }),
+    publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, account.address] }),
   ]);
   const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, subsidyMultiplier, addrs] = room;
 
@@ -166,7 +198,8 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     players,
     owners: [...board[0]],
     levels: [...board[1]].map(Number),
-    inventory,
+    pool: { carbon: pool[0], chips: pool[1] },
+    carbonFlashUsed: Number(flashRound) === r,
     current,
     pending: pendingRaw && !pendingRaw.executed ? pendingRaw : undefined,
     buyVote,
@@ -275,6 +308,8 @@ function describe(name: string, args: any, g: GameView): string {
       return `${n(args.player)} 抽到機會卡：${["綠色補助金 +800", "環境罰款 -500", "工廠外洩 黑煙 +15"][Number(args.card)]}`;
     case "FlashCombo":
       return `⚡ ${n(args.player)} 閃電貸借 ${args.borrowed}、發動 ${args.actions} 個技能，還清本息（利息 ${args.interest}）`;
+    case "CarbonFlash":
+      return `💧 ${n(args.player)} 碳權閃電貸借 ${args.borrow}、執行 ${args.actions} 步碳權操作，還清本息（手續費 ${args.fee} 回到池子）`;
     case "SkillUsed":
       return `🪄 ${n(args.player)} 發動「${SKILLS[Number(args.skill)].name}」${Number(args.skill) === 2 ? "" : `→「${tile(args.target)}」`}`;
     case "CarbonTraded":
