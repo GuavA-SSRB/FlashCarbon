@@ -50,6 +50,10 @@ npm run dev
 2. `npm run deploy`：部署合約，並把地址和 ABI 寫進前端（**Anvil 每次重開都要重新部署**）
 3. `npm run dev`：啟動前端，打開 http://localhost:5173
 
+> **clone 之後一定要先 deploy**：`frontend/src/contracts/deployment.json`（合約地址）已經加入 `.gitignore`，由 `npm run deploy` 產生，不會跟著 Git 下載。沒部署過就跑 `npm run dev`，前端會因為找不到 `deployment.json` 而打不開。
+>
+> **Anvil 重開或重新部署後，舊房間會消失**：新部署的合約是全新的，裡面沒有任何房間，要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開，前端會自動讀到新的合約地址。
+
 在同一台電腦開 2～4 個瀏覽器分頁，每個分頁就是一位玩家。
 同一個 Wi-Fi 的其他電腦可以打開 `http://<主機的 IP>:5173`，前端會自動連到主機的 Anvil（Windows 防火牆可能要允許 5173 和 8545 埠）。
 
@@ -62,6 +66,23 @@ npm run test
 > **Windows 注意**：如果電腦裝了 Laravel Herd，終端機裡打 `forge` 會跑到 Laravel 的 Forge CLI。
 > 所以 npm 腳本都透過 `scripts/foundry.mjs` 直接呼叫 `~/.foundry/bin/forge.exe`。自己手動打指令時，請用完整路徑或調整 PATH 順序。
 
+## 常見問題
+
+- **從 GitHub 下載 ZIP，編譯時說找不到 forge-std 或 OpenZeppelin**
+  ZIP 不會包含 submodule，`contracts/lib/` 會是空的。請改用 `git clone --recurse-submodules <repo 網址>` 取得專案；已經 clone 的話跑 `git submodule update --init --recursive`。
+- **Windows 安裝 Foundry**
+  官方安裝腳本是 bash 腳本，PowerShell 跑不了。請打開 Git Bash，執行 `curl -L https://foundry.paradigm.xyz | bash`，重開 Git Bash 後再執行 `foundryup`。執行檔會裝在 `~/.foundry/bin`，npm 腳本會自動找到。
+- **PowerShell 打 npm 出現「因為這個系統上已停用指令碼執行」**
+  這是 PowerShell 的執行原則擋住了 `npm.ps1`。執行一次 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 即可；或改用 `npm.cmd run chain` 這種寫法，或在 cmd / Git Bash 裡跑。
+- **`npm run chain` 說 8545 埠已被占用**
+  通常是之前的 Anvil 還沒關。用 `netstat -ano | findstr :8545` 找到 PID，再用 `taskkill /PID <PID> /F` 關掉。部署腳本和前端都固定連 8545，不建議改埠號。
+- **第一次 `npm run deploy` 好像卡住**
+  第一次要編譯所有合約（含 OpenZeppelin），大約要 40 秒，等它跑完就好。之後有快取，會快很多。
+- **部署後切換分支，Git 說 `abis.ts` 或 `deployment.json` 會被覆蓋**
+  `npm run deploy` 會重新產生 `frontend/src/contracts/abis.ts`（有版本控制）和 `deployment.json`（已被忽略，但舊分支可能還在追蹤它）。切分支前先 `git restore frontend/src/contracts/abis.ts`，並刪掉 `frontend/src/contracts/deployment.json`，切過去之後再重新 `npm run deploy`。
+- **Chrome「複製分頁」開出來的玩家跟原本是同一個人**
+  臨時錢包的私鑰存在分頁的 sessionStorage，複製分頁會連 sessionStorage 一起複製，所以兩個分頁共用同一個錢包。要新增玩家請開新分頁，再貼上網址。
+
 ## 專案結構
 
 ```
@@ -71,7 +92,7 @@ Blockchain_final/
 │   │   ├── MonopolyCore.sol   大總管樹精：房間、回合、擲骰、買地投票與賄選、閃電貸、技能、碳權交易所、勝利判定
 │   │   ├── CarbonToken.sol    碳權葉片 cTON（ERC-20，decimals = 0）
 │   │   └── GreenDAO.sol       森林議會：提案、聲譽加權投票、執行法案
-│   ├── test/FlashCarbon.t.sol 32 個單元測試（含閃電貸回滾、買地投票與賄選）
+│   ├── test/FlashCarbon.t.sol 38 個單元測試（含閃電貸回滾、買地投票與賄選）
 │   └── script/Deploy.s.sol    部署腳本
 ├── frontend/                  Vite + React 前端
 │   └── src/
@@ -90,6 +111,7 @@ Blockchain_final/
 - **買地投票與黑煙賄選**：踩到空地不能直接買，要先「申請」，由其他所有玩家投票（一人一票，30 秒）。
   - 沒投票視同不反對。沒人反對（包含沒人投票）→ 直接通過，不進入賄選。
   - 有人反對 → 暫停，進入賄選階段（30 秒）。申請人可以向反對者開價「吸收你 N 點黑煙」，對方收下就改投贊成。收賄和改票在同一筆交易完成，所以收了就一定是同意。
+  - 反對者也可以按「❌ 拒絕，維持反對」：申請人給他的開價會被清掉，票維持反對、黑煙不動。申請人在賄選階段時間內可以重新開價。
   - 每位申請人每 2 回合只能賄選一次（開價才算用掉）；額度用完時有人反對，就直接多數決。
   - 有人反對時最後多數決：贊成 > 反對 才通過，平手不通過。通過後照樣付松果。
   - 賄款用黑煙而不是松果：收賄者甩掉碳債，申請人自己扛黑煙鎖定、碳稅、重稅法案的風險；完全沒有黑煙的人無法被收買。
