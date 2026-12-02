@@ -12,29 +12,29 @@
 
 ## 第一次使用
 
-需要先安裝 [Node.js](https://nodejs.org/) 和 [Foundry](https://getfoundry.sh/)。
+需要先安裝 [Node.js](https://nodejs.org/) 和 [Foundry](https://getfoundry.sh/)。下面的指令在 Windows（PowerShell）、macOS、Linux 都一樣。
 
 組員從 Git 取得專案時，要連 submodule（forge-std、OpenZeppelin）一起抓：
 
-```powershell
+```bash
 git clone --recurse-submodules <repo 網址>
 ```
 
 已經 clone 但 `contracts/lib/` 是空的話：
 
-```powershell
+```bash
 git submodule update --init --recursive
 ```
 
 安裝前端套件：
 
-```powershell
+```bash
 npm run setup
 ```
 
 ## 每次開發／展示：一個指令
 
-```powershell
+```bash
 npm start
 ```
 
@@ -49,21 +49,21 @@ npm start
 
 Anvil 會把每一個 RPC 呼叫都印出來，所以 `npm start` 把它的紀錄寫到根目錄的 `anvil.log`（已加入 `.gitignore`），終端機只顯示部署和前端的訊息。
 
-> **Anvil 每次啟動都是全新的鏈，舊房間會消失**：`npm start` 每次都會重開 Anvil 並重新部署，新的合約裡沒有任何房間，要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開，前端會自動讀到新的合約地址。
+> **Anvil 每次啟動都是全新的鏈，舊房間會消失**：`npm start` 每次都會重開 Anvil 並重新部署；分開執行時重開 Anvil 或重新 `npm run deploy` 也一樣。新的合約裡沒有任何房間，要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開，前端會自動讀到新的合約地址。
 
 ### 進階：分開執行
 
 想讓 Anvil 一直開著、只重新部署或只重開前端時，可以開三個終端機分別執行：
 
-```powershell
+```bash
 npm run chain
 ```
 
-```powershell
+```bash
 npm run deploy
 ```
 
-```powershell
+```bash
 npm run dev
 ```
 
@@ -72,15 +72,13 @@ npm run dev
 3. `npm run dev`：啟動前端，打開 <http://localhost:5173>
 
 > **clone 之後一定要先 deploy**：`frontend/src/contracts/deployment.json`（合約地址）已經加入 `.gitignore`，由部署產生，不會跟著 Git 下載。用 `npm start` 會自動部署；分開執行時，沒部署過就跑 `npm run dev`，前端會因為找不到 `deployment.json` 而打不開。
->
-> **Anvil 重開或重新部署後，舊房間會消失**：要回大廳重新建立房間、重新加入。瀏覽器分頁不用重開。
 
 在同一台電腦開 2～4 個瀏覽器分頁，每個分頁就是一位玩家。
 同一個 Wi-Fi 的其他電腦可以打開 `http://<主機的 IP>:5173`，前端會自動連到主機的 Anvil（Windows 防火牆可能要允許 5173 和 8545 埠）。
 
 跑合約測試：
 
-```powershell
+```bash
 npm run test
 ```
 
@@ -96,7 +94,11 @@ npm run test
 - **PowerShell 打 npm 出現「因為這個系統上已停用指令碼執行」**
   這是 PowerShell 的執行原則擋住了 `npm.ps1`。執行一次 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 即可；或改用 `npm.cmd run chain` 這種寫法，或在 cmd / Git Bash 裡跑。
 - **`npm start` 或 `npm run chain` 說 8545 埠已被占用**
-  通常是之前的 Anvil 還沒關（例如另一個終端機還開著 `npm run chain` 或 `npm start`），先到那個視窗按 Ctrl+C。找不到的話，用 `netstat -ano | findstr :8545` 找到 PID（最後一欄），再用 `taskkill /PID <PID> /T /F` 關掉。部署腳本和前端都固定連 8545，不建議改埠號。
+  通常是之前的 Anvil 還沒關（例如另一個終端機還開著 `npm run chain` 或 `npm start`），先到那個視窗按 Ctrl+C。找不到的話：
+  - Windows：用 `netstat -ano | findstr :8545` 找到 PID（最後一欄），再用 `taskkill /PID <PID> /T /F` 關掉
+  - macOS / Linux：用 `lsof -i :8545` 找到 PID，再用 `kill <PID>` 關掉
+
+  部署腳本和前端都固定連 8545，不建議改埠號。
   `npm start` 也會檢查 5173 埠：被之前的前端占住時會停下來，用同樣的方法關掉（把 8545 換成 5173）。
 - **第一次 `npm start` 或 `npm run deploy` 好像卡住**
   第一次要編譯所有合約（含 OpenZeppelin），大約要 40 秒，等它跑完就好。之後有快取，會快很多。
@@ -108,13 +110,13 @@ npm run test
 ## 專案結構
 
 ```
-Blockchain_final/
+FlashCarbon/
 ├── contracts/                 Foundry 專案
 │   ├── src/
 │   │   ├── MonopolyCore.sol   大總管樹精：房間、回合、擲骰、買地投票與賄選、閃電貸、技能、碳權交易所、勝利判定
 │   │   ├── CarbonToken.sol    碳權葉片 cTON（ERC-20，decimals = 0）
 │   │   └── GreenDAO.sol       森林議會：提案、聲譽加權投票、執行法案
-│   ├── test/FlashCarbon.t.sol 38 個單元測試（含閃電貸回滾、買地投票與賄選）
+│   ├── test/FlashCarbon.t.sol 39 個單元測試（含閃電貸回滾、買地投票與賄選）
 │   └── script/Deploy.s.sol    部署腳本
 ├── frontend/                  Vite + React 前端
 │   └── src/
@@ -123,7 +125,8 @@ Blockchain_final/
 │       ├── chain.ts           viem 連線、Burner Wallet、錯誤訊息翻譯
 │       ├── board.ts           棋盤 24 格定義（與合約 tileInfo 一致）
 │       └── contracts/         部署後自動產生的地址與 ABI
-└── scripts/                   一鍵啟動（start.mjs）、ABI 同步、Foundry 指令包裝
+├── scripts/                   一鍵啟動（start.mjs）、ABI 同步、Foundry 指令包裝
+└── AGENTS.md                  給 AI coding agent 的專案規則（CLAUDE.md 會引用它）
 ```
 
 ## 目前實作的規則（數值都在 `MonopolyCore.sol` 最上方的常數）
@@ -139,11 +142,11 @@ Blockchain_final/
   - 賄款用黑煙而不是松果：收賄者甩掉碳債，申請人自己扛黑煙鎖定、碳稅、重稅法案的風險；完全沒有黑煙的人無法被收買。
 - **保護區**：買下的地可以升級（最高 3 級，每級花基礎價的一半）；過路費 = 基礎價 / 5 × 等級；**每次擲骰前，地主依持有地塊等級總和產出 cTON**。
 - **閃電貸 `flashCombo`**：借款（上限 30,000，利息 5%），同一筆交易內最多發動 2 個技能（集齊同色系 → 微電網共鳴：利息 3%、解鎖第 3 個技能槽），最後還不出本息就 `revert RepayFailed`，所有操作作廢。
-  - 吸血鬼攻擊：付 120% 地價給原地主，奪地並升 1 級（黑煙 +40）
+  - 吸血鬼攻擊：付地塊目前價值（基礎價 + 升級投入）的 120% 給原地主，奪地並升 1 級（最高 3 級；黑煙 +40）
   - Rug Pull：拆掉自己 **2 級以上**的地，變現 1.5 倍基礎價（黑煙 +30）。限 2 級以上是為了避免「買地 → 抽池」無限套利
   - 劫富濟貧：付 300，向首富徵收 10% 平分給其他人（黑煙 +30）
   - 持有任何保護區時，技能產生的黑煙減半（排碳防禦護盾）；每次借款另外 +20 黑煙
-- **碳債鎖定**：黑煙 > 100 不能擲骰，只能交易、銷毀碳權或直接結束回合。
+- **碳債鎖定**：黑煙 > 100 不能擲骰、不能借閃電貸，只能交易、銷毀碳權或直接結束回合。
 - **碳權交易所（固定匯率 MVP）**：買 200／賣 150。庫存只來自玩家賣出，所以碳權供給掌握在地主手上。
 - **Retire 永久銷毀**：每片抵銷 25 黑煙、補貼 300 松果、累積 1 點治理聲譽。
 - **勝利條件**：松果 ≥ 50,000（資本家）／累計銷毀 ≥ 20 片（淨零霸主）／20 回合結束時松果最多。

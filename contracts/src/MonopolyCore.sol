@@ -486,6 +486,7 @@ contract MonopolyCore {
     {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
+        if (p.smoke > SMOKE_LOCK) revert SmokeLocked(p.smoke); // 碳債鎖定：只能交易、銷毀碳權或結束回合
         if (borrow > FLASH_MAX_BORROW) revert BorrowTooLarge();
 
         bool resonance = _hasFullGroup(r, msg.sender);
