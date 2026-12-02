@@ -12,7 +12,7 @@ import {CarbonToken} from "./CarbonToken.sol";
 contract MonopolyCore {
     // ───────────────────────── 遊戲參數（數值平衡都改這裡） ─────────────────────────
     uint256 public constant BOARD_SIZE = 24;
-    uint256 public constant MAX_PLAYERS = 4;
+    uint256 public constant MAX_PLAYERS = 6;
     uint256 public constant MAX_ROUNDS = 20;
     uint256 public constant TURN_TIMEOUT = 45; // 秒
     uint256 public constant START_CHIPS = 10_000;
