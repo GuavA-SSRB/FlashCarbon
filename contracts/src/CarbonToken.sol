@@ -11,6 +11,7 @@ contract CarbonToken is ERC20, Ownable {
     address public game;
 
     error OnlyGame();
+    error GameAlreadySet();
 
     constructor() ERC20("Carbon Leaf", "cTON") Ownable(msg.sender) {}
 
@@ -19,7 +20,9 @@ contract CarbonToken is ERC20, Ownable {
         return 0;
     }
 
+    /// @notice 部署時設定一次遊戲合約地址，之後不能再改（避免部署帳號私鑰外流時被接管）
     function setGame(address game_) external onlyOwner {
+        if (game != address(0)) revert GameAlreadySet();
         game = game_;
     }
 
