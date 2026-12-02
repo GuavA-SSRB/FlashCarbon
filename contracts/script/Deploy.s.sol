@@ -14,6 +14,7 @@ contract Deploy is Script {
         MonopolyCore core = new MonopolyCore(carbon);
         GreenDAO dao = new GreenDAO(core);
         carbon.setGame(address(core));
+        carbon.renounceOwnership(); // 部署帳號是 Anvil 公開的預設帳號，設定完就放棄權限
         core.setDao(address(dao));
         vm.stopBroadcast();
 

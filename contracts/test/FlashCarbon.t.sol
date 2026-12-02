@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {CarbonToken} from "../src/CarbonToken.sol";
 import {MonopolyCore} from "../src/MonopolyCore.sol";
 import {GreenDAO} from "../src/GreenDAO.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 /// @dev 測試用子合約：可以直接設定位置、地主、資金等，讓測試不受骰子亂數影響
 contract TestCore is MonopolyCore {
@@ -77,6 +78,23 @@ contract FlashCarbonTest is Test {
     function _actions1(MonopolyCore.Skill s, uint8 t) internal pure returns (MonopolyCore.Action[] memory a) {
         a = new MonopolyCore.Action[](1);
         a[0] = MonopolyCore.Action(s, t);
+    }
+
+    // ───────────── 部署權限 ─────────────
+
+    function test_SetGameOnlyOnce() public {
+        vm.expectRevert(abi.encodeWithSelector(CarbonToken.GameAlreadySet.selector));
+        carbon.setGame(address(0xBEEF));
+        assertEq(carbon.game(), address(core));
+    }
+
+    function test_SetGameRevertsAfterRenounce() public {
+        // 和 Deploy.s.sol 一樣：setGame 之後放棄 owner
+        carbon.renounceOwnership();
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+        carbon.setGame(address(0xBEEF));
+        assertEq(carbon.owner(), address(0));
+        assertEq(carbon.game(), address(core));
     }
 
     // ───────────── 大廳與回合 ─────────────

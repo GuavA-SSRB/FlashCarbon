@@ -143,7 +143,7 @@ FlashCarbon/
 │   │   ├── MonopolyCore.sol   大總管樹精：房間、回合、擲骰、買地投票與賄選、閃電貸、技能、碳權交易所、勝利判定
 │   │   ├── CarbonToken.sol    碳權葉片 cTON（ERC-20，decimals = 0）
 │   │   └── GreenDAO.sol       森林議會：提案、聲譽加權投票、執行法案
-│   ├── test/FlashCarbon.t.sol 39 個單元測試（含閃電貸回滾、買地投票與賄選）
+│   ├── test/FlashCarbon.t.sol 41 個單元測試（含閃電貸回滾、買地投票與賄選）
 │   └── script/Deploy.s.sol    部署腳本
 ├── frontend/                  Vite + React 前端
 │   └── src/

@@ -2542,6 +2542,11 @@ export const carbonAbi = [
   },
   {
     "type": "error",
+    "name": "GameAlreadySet",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "OnlyGame",
     "inputs": []
   },
