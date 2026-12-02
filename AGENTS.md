@@ -34,7 +34,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 改了以下任何一邊，另一邊也要一起改：
 
-1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`FUEL_SMOKE`、`SMOKE_CUT` 與 `retireCounted`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`）。
+1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `MAX_PLAYERS`、`WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`FUEL_SMOKE`、`SMOKE_CUT` 與 `retireCounted`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`，以及 `PLAYER_COLORS` 的數量要等於 `MAX_PLAYERS`）。
 2. **AMM 報價**：`frontend/src/useGame.ts` 的 `quoteBuy`、`quoteSell` 和手續費必須和合約的 `quoteBuy`、`quoteSell`、`AMM_FEE_BPS` 算法一致（包含捨入方向）。兩個交易所共用同一套算法；`board.ts` 的 `poolOfTile`（第 0～11 格森林、12～23 格城市）要和合約的 `poolOfTile` 一致。
 3. **棋盤**：`frontend/src/board.ts` 的格子、價格、`tileValue`、`rentOf` 必須和合約的 `tileInfo`、`tileValue`、`rentOf` 一致。
 4. **錯誤訊息**：合約新增 custom error 時，要在 `frontend/src/chain.ts` 的錯誤翻譯表補上中文訊息。

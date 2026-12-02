@@ -13,6 +13,7 @@ export const WIN_TYPES = [
 
 /// 和合約 NET_ZERO_WINDOW / NET_ZERO_CLEAN / WIN_RETIRED / WIN_CHIPS / FUEL_SMOKE / SMOKE_CUT_PER_RETIRE 一致
 export const NET_ZERO_WINDOW = 4;
+export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
 export const NET_ZERO_CLEAN = 3;
 export const WIN_RETIRED = 40n;
 export const WIN_CHIPS = 12_000n;

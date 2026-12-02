@@ -20,7 +20,7 @@ export const GROUPS = [
   { name: "雨林", color: "#9b5de5" },
 ];
 
-export const PLAYER_COLORS = ["#ef476f", "#118ab2", "#06d6a0", "#ffb703"];
+export const PLAYER_COLORS = ["#ef476f", "#118ab2", "#06d6a0", "#ffb703", "#8338ec", "#fb5607"]; // 數量要和 MAX_PLAYERS 一致
 
 const SPECIAL: Record<number, [TileKind, string]> = {
   0: ["start", "起點"],

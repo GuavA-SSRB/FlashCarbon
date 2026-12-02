@@ -123,7 +123,7 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   ApplicantCannotVote: () => "申請人不能投自己的案",
   NoBribe: () => "沒有賄賂可以收或拒絕（可能剛被申請人改價或已經拒絕過，請看最新開價）",
   BribeTooLarge: (a) => `賄賂不能超過對方目前的黑煙（最多 ${a[0]}）`,
-  RoomFull: () => "房間已滿（最多 4 人）",
+  RoomFull: () => "房間已滿（最多 6 人）",
   AlreadyJoined: () => "你已經在房間裡了",
   NotHost: () => "只有房主可以開始遊戲",
   NotEnoughPlayers: () => "至少要 2 位玩家",

@@ -22,6 +22,7 @@ import {
   NET_ZERO_CLEAN,
   NET_ZERO_WINDOW,
   FUEL_SMOKE,
+  MAX_PLAYERS,
   playerName,
   retireCounted,
   SMOKE_CUT,
@@ -164,7 +165,7 @@ function Lobby(props: {
   return (
     <div className="card lobby">
       <h2>大廳</h2>
-      <p>每個瀏覽器分頁都是一位玩家（各自有一把臨時錢包）。開 2～4 個分頁就能在同一台電腦測試多人。</p>
+      <p>每個瀏覽器分頁都是一位玩家（各自有一把臨時錢包）。開 2～{MAX_PLAYERS} 個分頁就能在同一台電腦測試多人。</p>
       <button disabled={props.busy} onClick={props.onCreate}>
         ＋ 建立新房間
       </button>
@@ -208,7 +209,7 @@ function WaitingRoom({ game, roomId, busy, act }: { game: GameView; roomId: bigi
           disabled={busy || game.players.length < 2}
           onClick={() => act("開始遊戲", () => send({ ...core, functionName: "startGame", args: [roomId] }))}
         >
-          開始遊戲（{game.players.length}/4 人）
+          開始遊戲（{game.players.length}/{MAX_PLAYERS} 人）
         </button>
       )}
     </div>
