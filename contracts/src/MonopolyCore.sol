@@ -18,17 +18,17 @@ contract MonopolyCore {
     uint256 public constant START_CHIPS = 5_000;
     uint256 public constant START_SMOKE = 30; // 開局黑煙，讓賄選從第一回合就有籌碼
     uint256 public constant GO_SALARY = 1_000;
-    uint256 public constant WIN_CHIPS = 10_000;
-    uint256 public constant WIN_RETIRED = 45;
+    uint256 public constant WIN_CHIPS = 12_000;
+    uint256 public constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
     // 淨零勝利：最近 NET_ZERO_WINDOW 個自己的回合中，至少 NET_ZERO_CLEAN 個回合結束時黑煙為 0（含這一回合）
     uint256 public constant NET_ZERO_WINDOW = 4;
     uint256 public constant NET_ZERO_CLEAN = 3;
 
     // 保護區特化：生態地產碳權、商業地產松果；同色系 3 塊同特化 → 產出加倍
     uint256 public constant ECO_YIELD = 2; // 生態地每級每次擲骰產出的碳權片數
-    uint256 public constant COMMERCE_YIELD_PCT = 25; // 商業地每級每次擲骰的收入（基礎價 %）
+    uint256 public constant COMMERCE_YIELD_PCT = 35; // 商業地每級每次擲骰的收入（基礎價 %）
     uint256 public constant GROUP_BONUS = 2;
-    uint256 public constant FUEL_SMOKE = 10; // 擲骰不燒碳權當燃料時增加的黑煙
+    uint256 public constant FUEL_SMOKE = 10; // 每次擲骰一定增加的黑煙（燃料），不能用碳權代替
 
     uint256 public constant SMOKE_LOCK = 100; // 黑煙值超過這個數字就不能擲骰
     uint256 public constant SMOKE_PER_FLASH = 20; // 每次閃電貸
@@ -82,8 +82,8 @@ contract MonopolyCore {
 
     enum WinType {
         None,
-        Capitalist, // 資金達到 10,000
-        NetZero, // 累計銷毀 45 片碳權，且近期維持 0 黑煙
+        Capitalist, // 資金達到 12,000
+        NetZero, // 淨零進度達到 40 片（抵銷黑煙用掉的不算），且近期維持 0 黑煙
         RoundLimit // 20 回合到了，資金最多者獲勝
     }
 
@@ -149,7 +149,7 @@ contract MonopolyCore {
         uint8 lastDie2;
         uint256 chips;
         uint256 smoke;
-        uint256 retired; // 累計銷毀碳權 = 治理聲譽 veCarbon
+        uint256 retired; // 淨零進度：累計銷毀碳權中超過抵銷黑煙的片數 = 治理聲譽 veCarbon
         uint16 lastBribeRound; // 最近一次賄選的回合（0 = 從沒賄選過）
         uint8 cleanHistory; // 最近幾個自己的回合結束時黑煙是否為 0（最低位元 = 最近一回合）
         uint16 turnsEnded; // 已經結束的自己回合數
@@ -200,7 +200,6 @@ contract MonopolyCore {
     event RentPaid(uint256 indexed roomId, address indexed from, address indexed to, uint256 amount);
     event CarbonProduced(uint256 indexed roomId, address indexed player, uint256 amount);
     event CommerceIncome(uint256 indexed roomId, address indexed player, uint256 amount);
-    event FuelPaid(uint256 indexed roomId, address indexed player, bool burnedCarbon);
     event LevyPaid(uint256 indexed roomId, address indexed player, uint256 amount);
     event SmokeAdded(uint256 indexed roomId, address indexed player, uint256 amount, uint256 total);
     event ChanceDrawn(uint256 indexed roomId, address indexed player, uint8 card);
@@ -212,7 +211,7 @@ contract MonopolyCore {
         uint256 indexed roomId, address indexed player, uint8 pool, bool isBuy, uint256 amount, uint256 chips
     );
     event CarbonFlash(uint256 indexed roomId, address indexed player, uint256 borrow, uint256 fee, uint256 actions);
-    event CarbonRetired(uint256 indexed roomId, address indexed player, uint256 amount);
+    event CarbonRetired(uint256 indexed roomId, address indexed player, uint256 amount, uint256 counted);
     event TurnEnded(uint256 indexed roomId, address indexed player, bool skipped);
     event BillApplied(uint256 indexed roomId, uint8 bill, address target, uint256 amount);
     event BuyApplied(
@@ -344,9 +343,8 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 回合流程 ─────────────────────────
-    /// @notice 擲骰：先領保護區產出，再付燃料，然後移動並結算落點
-    /// @param burnFuel true = 燒 1 片碳權當燃料；false 或手上沒有碳權 = 黑煙 +FUEL_SMOKE
-    function rollDice(uint256 roomId, bool burnFuel) external onlyCurrent(roomId) {
+    /// @notice 擲骰：先領保護區產出，再排放燃料黑煙，然後移動並結算落點
+    function rollDice(uint256 roomId) external onlyCurrent(roomId) {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
         if (r.rolled) revert AlreadyRolled();
@@ -364,11 +362,8 @@ contract MonopolyCore {
             emit CommerceIncome(roomId, msg.sender, income);
         }
 
-        // 2) 燃料：燒 1 片碳權（不計入淨零進度），或者排放黑煙
-        bool burned = burnFuel && carbon.balanceOf(msg.sender) > 0;
-        if (burned) carbon.retire(msg.sender, 1);
-        else _addSmoke(roomId, p, msg.sender, FUEL_SMOKE);
-        emit FuelPaid(roomId, msg.sender, burned);
+        // 2) 燃料：一定排放黑煙，只能事後銷毀碳權抵銷
+        _addSmoke(roomId, p, msg.sender, FUEL_SMOKE);
 
         // 3) 擲骰（MVP：區塊亂數。驗證者理論上可影響，正式版請換 commit-reveal 或 Chainlink VRF）
         uint256 rnd = _random(roomId);
@@ -660,7 +655,8 @@ contract MonopolyCore {
         _checkWin(roomId, rooms[roomId], msg.sender);
     }
 
-    /// @notice 永久銷毀碳權：抵銷黑煙、累積治理聲譽與淨零勝利進度（沒有補貼）。
+    /// @notice 永久銷毀碳權：先抵銷黑煙，多出來的片數才累積治理聲譽與淨零勝利進度（沒有補貼）。
+    ///         抵銷用掉的片數 = ⌈銷毀前黑煙 ÷ SMOKE_CUT_PER_RETIRE⌉（最多 amount 片），不算進度。
     ///         淨零勝利在自己的回合結束時判定。
     function retireCarbon(uint256 roomId, uint256 amount) external playing(roomId) onlyJoined(roomId) {
         if (amount == 0) revert ZeroAmount();
@@ -668,10 +664,12 @@ contract MonopolyCore {
         carbon.retire(msg.sender, amount);
 
         PlayerState storage p = states[roomId][msg.sender];
+        uint256 offset = _divUp(p.smoke, SMOKE_CUT_PER_RETIRE);
+        uint256 counted = amount > offset ? amount - offset : 0;
         uint256 cut = amount * SMOKE_CUT_PER_RETIRE;
         p.smoke = p.smoke > cut ? p.smoke - cut : 0;
-        p.retired += amount;
-        emit CarbonRetired(roomId, msg.sender, amount);
+        p.retired += counted;
+        emit CarbonRetired(roomId, msg.sender, amount, counted);
     }
 
     /// @notice 在 pool 買 amount 片碳權要付多少松果（含手續費）
