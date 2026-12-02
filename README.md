@@ -76,6 +76,33 @@ npm run dev
 在同一台電腦開 2～4 個瀏覽器分頁，每個分頁就是一位玩家。
 同一個 Wi-Fi 的其他電腦可以打開 `http://<主機的 IP>:5173`，前端會自動連到主機的 Anvil（Windows 防火牆可能要允許 5173 和 8545 埠）。
 
+> `npm start` 會讓 8545 和 5173 對整個區網開放。在學校、咖啡廳這類公共 Wi-Fi 上，同一個網路的陌生人也連得到，玩完記得關掉。
+
+## 讓不在同一個網路的人一起玩：`npm run share`
+
+由一台電腦當主機，透過 Cloudflare 的臨時 tunnel 產生一個公開網址，其他人用瀏覽器打開就能玩，什麼都不用裝。
+
+主機要先安裝 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)（不用註冊帳號）：
+
+- macOS：`brew install cloudflared`
+- Windows：`winget install --id Cloudflare.cloudflared`（裝完重開終端機）
+
+然後執行：
+
+```bash
+npm run share
+```
+
+看到「FlashCarbon 已公開」後，把印出來的 `https://….trycloudflare.com` 網址傳給大家。按 **Ctrl+C** 會關掉所有東西，網址也會跟著失效；每次執行的網址都不一樣。
+
+為了公開到網路上比較安全，`npm run share` 和 `npm start` 有這些不同：
+
+- Anvil 只綁 `127.0.0.1`，對外只開一個網址：網頁和鏈都經過同一條 tunnel（鏈在 `/rpc`）
+- `/rpc` 只放行前端需要的 RPC 方法，擋掉 `anvil_setStorageAt` 這類能直接改遊戲狀態的指令，也擋掉用 Anvil 內建帳號代簽的 `eth_sendTransaction`；水龍頭 `anvil_setBalance` 只准補到 100 ETH 以內
+- 前端先用 `vite build` 打包，只提供 `frontend/dist` 的靜態檔案，不公開 Vite 開發伺服器
+
+仍然要注意：拿到網址的人都能進來玩，也可能大量發請求拖慢主機。不用時就關掉，不要長時間開著。`npm start` 和 `npm run share` 都會用到 8545，不能同時開。Cloudflare 偶爾會回 429（臨時 tunnel 申請的人太多），腳本會自動重試幾次；一直失敗就過幾分鐘再試。
+
 跑合約測試：
 
 ```bash
@@ -125,7 +152,7 @@ FlashCarbon/
 │       ├── chain.ts           viem 連線、Burner Wallet、錯誤訊息翻譯
 │       ├── board.ts           棋盤 24 格定義（與合約 tileInfo 一致）
 │       └── contracts/         部署後自動產生的地址與 ABI
-├── scripts/                   一鍵啟動（start.mjs）、ABI 同步、Foundry 指令包裝
+├── scripts/                   一鍵啟動（start.mjs）、公開分享（share.mjs）、兩者共用的 devenv.mjs、ABI 同步、Foundry 指令包裝
 └── AGENTS.md                  給 AI coding agent 的專案規則（CLAUDE.md 會引用它）
 ```
 

@@ -14,8 +14,11 @@ import { foundry } from "viem/chains";
 import deployment from "./contracts/deployment.json";
 import { carbonAbi, daoAbi, monopolyAbi } from "./contracts/abis";
 
-// 同一個區網的其他電腦打開 http://<主機IP>:5173 時，會自動連到 <主機IP>:8545 的 Anvil
-const RPC_URL: string = import.meta.env.VITE_RPC_URL ?? `http://${location.hostname}:8545`;
+// 同一個區網的其他電腦打開 http://<主機IP>:5173 時，會自動連到 <主機IP>:8545 的 Anvil。
+// VITE_RPC_URL 可以是相對路徑（npm run share 用 /rpc，和網頁同一個網址），這裡換成完整網址
+const RPC_URL: string = import.meta.env.VITE_RPC_URL
+  ? new URL(import.meta.env.VITE_RPC_URL, location.href).href
+  : `http://${location.hostname}:8545`;
 const transport = http(RPC_URL);
 
 export const publicClient = createPublicClient({ chain: foundry, transport, pollingInterval: 500 });
