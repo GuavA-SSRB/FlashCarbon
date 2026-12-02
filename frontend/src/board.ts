@@ -64,6 +64,21 @@ export const TILES: TileMeta[] = (() => {
   return tiles;
 })();
 
+/// 交易所：和 MonopolyCore 的 FOREST / CITY、poolOfTile 一致（棋盤第 0～11 格森林、12～23 格城市）
+export const POOLS = [
+  { id: 0, name: "森林交易所", icon: "🌲" },
+  { id: 1, name: "城市交易所", icon: "🏙️" },
+];
+export const poolOfTile = (tile: number) => (tile < 12 ? 0 : 1);
+
+/// 保護區特化：和 MonopolyCore.Spec、ECO_YIELD、COMMERCE_YIELD_PCT 一致
+export const SPECS = [
+  { id: 0, name: "生態", icon: "🌿", desc: "每次擲骰前產出「等級 × 2」片碳權" },
+  { id: 1, name: "商業", icon: "🏢", desc: "每次擲骰前收入「基礎價 35% × 等級」松果" },
+];
+export const ECO_YIELD = 2;
+export const COMMERCE_YIELD_PCT = 35;
+
 export const tileValue = (t: TileMeta, level: number) =>
   level === 0 ? t.price : t.price + (t.price / 2) * (level - 1);
 export const rentOf = (t: TileMeta, level: number) => (t.price / 5) * level;
@@ -74,7 +89,7 @@ export const SKILLS = [
   { id: 2, name: "劫富濟貧", desc: "付 300，向首富徵收 10% 平分給其他人（黑煙 +30）", needsTarget: false },
 ];
 
-export const BILLS = ["對黑煙王徵收 25% 重稅", "碳權銷毀補貼翻倍"];
+export const BILLS = ["對黑煙王徵收 25% 重稅", "全面碳稅：3 回合內每人回合結束時繳「黑煙 × 5」"];
 
 /// 買地申請的投票秒數，和 MonopolyCore.BUY_VOTE_WINDOW 一致
 export const BUY_VOTE_WINDOW = 30;

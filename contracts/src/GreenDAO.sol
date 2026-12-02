@@ -5,14 +5,14 @@ import {MonopolyCore} from "./MonopolyCore.sol";
 
 /// @title 森林議會 GreenDAO
 /// @notice 每 3 回合（第 3、6、9…回合）開放一次快速投票。
-///         投票權重 = 1（每位玩家的基本票）+ 治理聲譽 veCarbon（累計銷毀的碳權數）。
+///         投票權重 = 1（每位玩家的基本票）+ 治理聲譽 veCarbon（淨零進度：累計銷毀碳權中超過抵銷黑煙的片數）。
 ///         投票在提案的那一回合內進行，回合結束後任何人都可以執行通過的法案。
 /// @dev 刻意不用 OpenZeppelin Governor：它以區塊數計時、需要 Timelock 與可轉讓的投票代幣，
 ///      不符合「回合制 + 不可轉讓聲譽」的遊戲節奏。這個合約約百行，方便在報告中逐行解釋。
 contract GreenDAO {
     enum Bill {
         HeavyTax, // 對黑煙王徵收 25% 重稅
-        DoubleSubsidy // 碳權銷毀補貼翻倍
+        CarbonLevy // 全面碳稅：3 回合內每人回合結束時繳「黑煙 × 5」
     }
 
     struct Proposal {
@@ -95,7 +95,7 @@ contract GreenDAO {
         bool passed = p.yes > p.no;
         if (passed) {
             if (p.bill == Bill.HeavyTax) core.applyHeavyTax(p.roomId);
-            else core.applyDoubleSubsidy(p.roomId);
+            else core.applyCarbonLevy(p.roomId);
         }
         emit Executed(id, passed);
     }

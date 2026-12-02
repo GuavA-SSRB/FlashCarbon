@@ -1,11 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import { account, addresses, carbon, core, dao, publicClient } from "./chain";
-import { BILLS, BUY_VOTE_WINDOW, SKILLS, TILES } from "./board";
+import { BILLS, BUY_VOTE_WINDOW, POOLS, SKILLS, SPECS, TILES } from "./board";
 
 export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
 export const STATUS = ["None", "Lobby", "Playing", "Finished"] as const;
-export const WIN_TYPES = ["", "資本家路線：資金突破 50,000", "淨零霸主路線：累計銷毀 20 片碳權", "20 回合結束：資金最多"];
+export const WIN_TYPES = [
+  "",
+  "資本家路線：松果達到 12,000",
+  "淨零霸主路線：淨零進度達到 40 片（抵銷黑煙用掉的碳權不算），而且最近 4 回合有 3 回合 0 黑煙",
+  "20 回合結束：資金最多",
+];
+
+/// 和合約 NET_ZERO_WINDOW / NET_ZERO_CLEAN / WIN_RETIRED / WIN_CHIPS / FUEL_SMOKE / SMOKE_CUT_PER_RETIRE 一致
+export const NET_ZERO_WINDOW = 4;
+export const NET_ZERO_CLEAN = 3;
+export const WIN_RETIRED = 40n;
+export const WIN_CHIPS = 12_000n;
+export const FUEL_SMOKE = 10n;
+export const SMOKE_CUT = 25n;
+
+/// 銷毀 amount 片時有幾片算淨零進度：前 ⌈黑煙 ÷ 25⌉ 片拿去抵銷，不算（和合約 retireCarbon 一致）
+export function retireCounted(smoke: bigint, amount: bigint): { offset: bigint; counted: bigint } {
+  const need = smoke === 0n ? 0n : (smoke - 1n) / SMOKE_CUT + 1n;
+  const offset = need < amount ? need : amount;
+  return { offset, counted: amount - offset };
+}
 
 export interface PlayerView {
   address: Address;
@@ -16,6 +36,11 @@ export interface PlayerView {
   smoke: bigint;
   retired: bigint;
   carbon: bigint;
+  cleanTurns: number; // 最近 4 個自己的回合中，回合結束時 0 黑煙的回合數
+  netZeroReady: boolean; // 這個回合條件已經達成（只差銷毀片數）
+  levyTurnsLeft: number; // 全面碳稅還要繳幾個回合
+  yieldCarbon: bigint; // 下次擲骰前產出的碳權
+  yieldChips: bigint; // 下次擲骰前產出的松果
 }
 
 export interface ProposalView {
@@ -42,6 +67,7 @@ export interface BuyVoterView {
 export interface BuyVoteView {
   id: bigint;
   tile: number;
+  spec: number; // 申請時選的特化
   status: (typeof BUY_STATUS)[number];
   startedAt: number;
   yes: number;
@@ -59,15 +85,46 @@ export interface GameView {
   turnStartedAt: number;
   winner: Address;
   winType: number;
-  subsidyMultiplier: number;
   players: PlayerView[];
   owners: Address[];
   levels: number[];
-  inventory: bigint;
+  specs: number[]; // 0 生態、1 商業
+  pools: [PoolView, PoolView]; // 森林、城市兩個碳權池
+  carbonFlashUsed: boolean; // 我這回合已經用過碳權閃電貸
   current?: ProposalView; // 本回合的提案
   pending?: ProposalView; // 上一個議會回合、尚未執行的提案
   buyVote?: BuyVoteView; // 這回合的買地申請
 }
+
+/// 碳權池存量：價格 = chips / carbon
+export interface PoolView {
+  carbon: bigint;
+  chips: bigint;
+}
+
+// ───── x·y=k 報價：和合約 quoteBuy / quoteSell 的算法一致（捨入對池子有利） ─────
+export const AMM_FEE_BPS = 100n; // 合約 AMM_FEE_BPS：1% 手續費
+export const SLIPPAGE_BPS = 200n; // 前端送出交易時容許的滑點 2%
+
+const divUp = (a: bigint, b: bigint) => (a === 0n ? 0n : (a - 1n) / b + 1n);
+
+/// 買 amount 片要付多少松果；池子不夠（至少要留 1 片）時回傳 undefined
+export function quoteBuy(pool: PoolView, amount: bigint): bigint | undefined {
+  if (amount <= 0n || amount >= pool.carbon) return undefined;
+  const base = divUp(pool.chips * amount, pool.carbon - amount);
+  return base + divUp(base * AMM_FEE_BPS, 10_000n);
+}
+
+/// 賣 amount 片能拿到多少松果
+export function quoteSell(pool: PoolView, amount: bigint): bigint | undefined {
+  if (amount <= 0n) return undefined;
+  const gross = (pool.chips * amount) / (pool.carbon + amount);
+  return gross - divUp(gross * AMM_FEE_BPS, 10_000n);
+}
+
+/// 送出交易時的滑點保護：買最多多付 2%、賣最少少拿 2%
+export const maxIn = (cost: bigint) => cost + divUp(cost * SLIPPAGE_BPS, 10_000n);
+export const minOut = (gain: bigint) => gain - divUp(gain * SLIPPAGE_BPS, 10_000n);
 
 export interface LogLine {
   key: string;
@@ -110,6 +167,7 @@ async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs
   return {
     id: v.id,
     tile: v.tile,
+    spec: v.spec,
     status: BUY_STATUS[v.status],
     startedAt: Number(v.startedAt),
     yes: v.yes,
@@ -120,19 +178,25 @@ async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs
 }
 
 async function loadGame(roomId: bigint): Promise<GameView> {
-  const [room, board, inventory] = await Promise.all([
+  const [room, board, forest, city, flashRound] = await Promise.all([
     publicClient.readContract({ ...core, functionName: "getRoom", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getBoard", args: [roomId] }),
-    publicClient.readContract({ ...carbon, functionName: "balanceOf", args: [addresses.core] }),
+    publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 0] }),
+    publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 1] }),
+    publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, account.address] }),
   ]);
-  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, subsidyMultiplier, addrs] = room;
+  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs] = room;
 
   const players = await Promise.all(
     addrs.map(async (a): Promise<PlayerView> => {
-      const [s, c] = await Promise.all([
+      const [s, c, ready, y] = await Promise.all([
         publicClient.readContract({ ...core, functionName: "getPlayer", args: [roomId, a] }),
         publicClient.readContract({ ...carbon, functionName: "balanceOf", args: [a] }),
+        publicClient.readContract({ ...core, functionName: "netZeroReady", args: [roomId, a] }),
+        publicClient.readContract({ ...core, functionName: "yieldOf", args: [roomId, a] }),
       ]);
+      let cleanTurns = 0;
+      for (let i = 0; i < NET_ZERO_WINDOW; i++) if ((s.cleanHistory >> i) & 1) cleanTurns++;
       return {
         address: a,
         position: s.position,
@@ -142,6 +206,11 @@ async function loadGame(roomId: bigint): Promise<GameView> {
         smoke: s.smoke,
         retired: s.retired,
         carbon: c,
+        cleanTurns,
+        netZeroReady: ready,
+        levyTurnsLeft: s.levyTurnsLeft,
+        yieldCarbon: y[0],
+        yieldChips: y[1],
       };
     }),
   );
@@ -163,11 +232,15 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     turnStartedAt: Number(turnStartedAt),
     winner,
     winType,
-    subsidyMultiplier,
     players,
     owners: [...board[0]],
     levels: [...board[1]].map(Number),
-    inventory,
+    specs: [...board[2]].map(Number),
+    pools: [
+      { carbon: forest[0], chips: forest[1] },
+      { carbon: city[0], chips: city[1] },
+    ],
+    carbonFlashUsed: Number(flashRound) === r,
     current,
     pending: pendingRaw && !pendingRaw.executed ? pendingRaw : undefined,
     buyVote,
@@ -261,7 +334,7 @@ function describe(name: string, args: any, g: GameView): string {
     case "PassedStart":
       return `${n(args.player)} 經過起點，領 ${args.salary} 松果`;
     case "TileBought":
-      return `${n(args.player)} 買下「${tile(args.tile)}」（${args.price}）`;
+      return `${n(args.player)} 買下「${tile(args.tile)}」（${args.price}），特化為${SPECS[Number(args.spec)].icon}${SPECS[Number(args.spec)].name}`;
     case "TileUpgraded":
       return `${n(args.player)} 把「${tile(args.tile)}」升到 ${args.level} 級`;
     case "RentPaid":
@@ -269,29 +342,35 @@ function describe(name: string, args: any, g: GameView): string {
         ? `${n(args.from)} 在碳稅局繳了 ${args.amount} 松果`
         : `${n(args.from)} 付給 ${n(args.to)} 過路費 ${args.amount}`;
     case "CarbonProduced":
-      return `🍃 ${n(args.player)} 的保護區產出 ${args.amount} 片碳權`;
+      return `🍃 ${n(args.player)} 的生態保護區產出 ${args.amount} 片碳權`;
+    case "CommerceIncome":
+      return `🏢 ${n(args.player)} 的商業保護區收入 ${args.amount} 松果`;
+    case "LevyPaid":
+      return `🧾 ${n(args.player)} 繳了全面碳稅 ${args.amount} 松果`;
     case "SmokeAdded":
       return `💨 ${n(args.player)} 黑煙 +${args.amount}（累計 ${args.total}）`;
     case "ChanceDrawn":
       return `${n(args.player)} 抽到機會卡：${["綠色補助金 +800", "環境罰款 -500", "工廠外洩 黑煙 +15"][Number(args.card)]}`;
     case "FlashCombo":
       return `⚡ ${n(args.player)} 閃電貸借 ${args.borrowed}、發動 ${args.actions} 個技能，還清本息（利息 ${args.interest}）`;
+    case "CarbonFlash":
+      return `💧 ${n(args.player)} 碳權閃電貸借 ${args.borrow}、跨池買賣 ${args.actions} 步，還清本息（手續費 ${args.fee} 回到池子）`;
     case "SkillUsed":
       return `🪄 ${n(args.player)} 發動「${SKILLS[Number(args.skill)].name}」${Number(args.skill) === 2 ? "" : `→「${tile(args.target)}」`}`;
     case "CarbonTraded":
-      return `${n(args.player)} ${args.isBuy ? "買入" : "賣出"} ${args.amount} 片碳權（${args.chips} 松果）`;
+      return `${n(args.player)} 在${POOLS[Number(args.pool)].name}${args.isBuy ? "買入" : "賣出"} ${args.amount} 片碳權（${args.chips} 松果）`;
     case "CarbonRetired":
-      return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權，獲補貼 ${args.subsidy}`;
+      return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權（淨零進度 +${args.counted}）`;
     case "TurnEnded":
       return args.skipped ? `⏰ ${n(args.player)} 超時，被跳過` : `${n(args.player)} 結束回合`;
     case "BillApplied":
       return Number(args.bill) === 0
         ? `🏛️ 法案通過：${args.target === ZERO ? "沒有唯一的黑煙王（最高黑煙不只一人），重稅落空" : `向黑煙王 ${n(args.target)} 徵收 ${args.amount}`}`
-        : "🏛️ 法案通過：碳權銷毀補貼翻倍！";
+        : `🏛️ 法案通過：全面碳稅！接下來 ${args.amount} 回合，每人回合結束時繳「黑煙 × 5」`;
     case "Proposed":
       return `🏛️ ${n(args.proposer)} 在第 ${args.round} 回合提案「${BILLS[Number(args.bill)]}」`;
     case "BuyApplied":
-      return `🏗️ ${n(args.applicant)} 申請買下「${tile(args.tile)}」（${args.price}），開放其他玩家投票 ${BUY_VOTE_WINDOW} 秒`;
+      return `🏗️ ${n(args.applicant)} 申請買下「${tile(args.tile)}」（${args.price}，${SPECS[Number(args.spec)].name}），開放其他玩家投票 ${BUY_VOTE_WINDOW} 秒`;
     case "BuyVoted":
       return `🗳️ ${n(args.voter)} 投${args.support ? "贊成" : "反對"}`;
     case "BribeStageOpened":
