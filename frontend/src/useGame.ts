@@ -6,16 +6,25 @@ import { BILLS, BUY_VOTE_WINDOW, POOLS, SKILLS, SPECS, TILES } from "./board";
 export const STATUS = ["None", "Lobby", "Playing", "Finished"] as const;
 export const WIN_TYPES = [
   "",
-  "資本家路線：松果達到 10,000",
-  "淨零霸主路線：累計銷毀 45 片碳權，而且最近 4 回合有 3 回合 0 黑煙",
+  "資本家路線：松果達到 12,000",
+  "淨零霸主路線：淨零進度達到 40 片（抵銷黑煙用掉的碳權不算），而且最近 4 回合有 3 回合 0 黑煙",
   "20 回合結束：資金最多",
 ];
 
-/// 和合約 NET_ZERO_WINDOW / NET_ZERO_CLEAN / WIN_RETIRED / WIN_CHIPS 一致
+/// 和合約 NET_ZERO_WINDOW / NET_ZERO_CLEAN / WIN_RETIRED / WIN_CHIPS / FUEL_SMOKE / SMOKE_CUT_PER_RETIRE 一致
 export const NET_ZERO_WINDOW = 4;
 export const NET_ZERO_CLEAN = 3;
-export const WIN_RETIRED = 45n;
-export const WIN_CHIPS = 10_000n;
+export const WIN_RETIRED = 40n;
+export const WIN_CHIPS = 12_000n;
+export const FUEL_SMOKE = 10n;
+export const SMOKE_CUT = 25n;
+
+/// 銷毀 amount 片時有幾片算淨零進度：前 ⌈黑煙 ÷ 25⌉ 片拿去抵銷，不算（和合約 retireCarbon 一致）
+export function retireCounted(smoke: bigint, amount: bigint): { offset: bigint; counted: bigint } {
+  const need = smoke === 0n ? 0n : (smoke - 1n) / SMOKE_CUT + 1n;
+  const offset = need < amount ? need : amount;
+  return { offset, counted: amount - offset };
+}
 
 export interface PlayerView {
   address: Address;
@@ -335,8 +344,6 @@ function describe(name: string, args: any, g: GameView): string {
       return `🍃 ${n(args.player)} 的生態保護區產出 ${args.amount} 片碳權`;
     case "CommerceIncome":
       return `🏢 ${n(args.player)} 的商業保護區收入 ${args.amount} 松果`;
-    case "FuelPaid":
-      return args.burnedCarbon ? `🔥 ${n(args.player)} 燒 1 片碳權當擲骰燃料` : "";
     case "LevyPaid":
       return `🧾 ${n(args.player)} 繳了全面碳稅 ${args.amount} 松果`;
     case "SmokeAdded":
@@ -352,7 +359,7 @@ function describe(name: string, args: any, g: GameView): string {
     case "CarbonTraded":
       return `${n(args.player)} 在${POOLS[Number(args.pool)].name}${args.isBuy ? "買入" : "賣出"} ${args.amount} 片碳權（${args.chips} 松果）`;
     case "CarbonRetired":
-      return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權`;
+      return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權（淨零進度 +${args.counted}）`;
     case "TurnEnded":
       return args.skipped ? `⏰ ${n(args.player)} 超時，被跳過` : `${n(args.player)} 結束回合`;
     case "BillApplied":

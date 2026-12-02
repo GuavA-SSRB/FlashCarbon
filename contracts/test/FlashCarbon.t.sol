@@ -102,23 +102,23 @@ contract FlashCarbonTest is Test {
     function test_OnlyCurrentPlayerCanRoll() public {
         vm.prank(bob);
         vm.expectRevert(MonopolyCore.NotYourTurn.selector);
-        core.rollDice(room, false);
+        core.rollDice(room);
 
         vm.prank(alice);
-        core.rollDice(room, false);
+        core.rollDice(room);
         MonopolyCore.PlayerState memory p = core.getPlayer(room, alice);
         assertEq(p.position, p.lastDie1 + p.lastDie2);
 
         vm.prank(alice);
         vm.expectRevert(MonopolyCore.AlreadyRolled.selector);
-        core.rollDice(room, false);
+        core.rollDice(room);
     }
 
     function test_FullRoundAdvances() public {
         address[3] memory order = [alice, bob, carol];
         for (uint256 i = 0; i < 3; i++) {
             vm.startPrank(order[i]);
-            core.rollDice(room, false);
+            core.rollDice(room);
             core.endTurn(room);
             vm.stopPrank();
         }
@@ -525,7 +525,7 @@ contract FlashCarbonTest is Test {
         core.h_setSmoke(room, alice, 120);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.SmokeLocked.selector, 120));
-        core.rollDice(room, false);
+        core.rollDice(room);
 
         core.h_giveCarbon(alice, 1);
         vm.startPrank(alice);
@@ -533,8 +533,8 @@ contract FlashCarbonTest is Test {
         assertEq(core.getPlayer(room, alice).smoke, 95);
         assertEq(carbon.balanceOf(alice), 0);
         assertEq(core.getPlayer(room, alice).chips, 5_000, "no retire subsidy any more");
-        assertEq(core.getPlayer(room, alice).retired, 1);
-        core.rollDice(room, false); // 解鎖了
+        assertEq(core.getPlayer(room, alice).retired, 0, "offsetting smoke is not net-zero progress");
+        core.rollDice(room); // 解鎖了
         vm.stopPrank();
     }
 
@@ -555,14 +555,14 @@ contract FlashCarbonTest is Test {
 
     // ───────────── 保護區特化與擲骰燃料 ─────────────
 
-    /// @notice 生態地每級產 2 片碳權；商業地每級產「基礎價 25%」松果
+    /// @notice 生態地每級產 2 片碳權；商業地每級產「基礎價 35%」松果
     function test_YieldBySpec() public {
         core.h_setTile(room, T1, alice, 2); // 生態（預設），800
         core.h_setTile(room, T5, alice, 1);
         core.h_setSpec(room, T5, MonopolyCore.Spec.Commerce); // 商業，1000
         (uint256 c, uint256 y) = core.yieldOf(room, alice);
         assertEq(c, 2 * 2);
-        assertEq(y, 250);
+        assertEq(y, 350);
     }
 
     /// @notice 同色系 3 塊都是自己的、而且特化相同 → 產出 × 2；特化不同就沒有加成
@@ -576,43 +576,55 @@ contract FlashCarbonTest is Test {
         core.h_setSpec(room, T4, MonopolyCore.Spec.Commerce);
         (uint256 c2, uint256 y2) = core.yieldOf(room, alice);
         assertEq(c2, 2 * 2, "mixed specs: no bonus");
-        assertEq(y2, 200);
+        assertEq(y2, 280);
 
         core.h_setSpec(room, T1, MonopolyCore.Spec.Commerce);
         core.h_setSpec(room, T2, MonopolyCore.Spec.Commerce);
         (, uint256 y3) = core.yieldOf(room, alice);
-        assertEq(y3, 3 * 200 * 2, "full commerce group doubles");
+        assertEq(y3, 3 * 280 * 2, "full commerce group doubles");
     }
 
-    /// @notice 擲骰前先領產出、再燒 1 片當燃料：剛產出的碳權可以直接當燃料
-    function test_FuelBurnsProducedCarbon() public {
+    /// @notice 擲骰一定排放燃料黑煙，手上的碳權（含剛產出的）不會被燒掉
+    function test_FuelAlwaysSmoke() public {
         core.h_setTile(room, T1, alice, 1); // 生態 1 級 → 產 2 片
-        vm.expectEmit(true, true, false, true);
-        emit MonopolyCore.FuelPaid(room, alice, true);
-        vm.prank(alice);
-        core.rollDice(room, true);
-        assertEq(carbon.balanceOf(alice), 1);
-        assertEq(core.getPlayer(room, alice).retired, 0, "fuel does not count toward net zero");
-    }
-
-    /// @notice 選擇燒碳權但手上沒有 → 自動改成黑煙 +10
-    function test_FuelFallsBackToSmoke() public {
-        vm.expectEmit(true, true, false, true);
-        emit MonopolyCore.SmokeAdded(room, alice, 10, 40);
-        vm.expectEmit(true, true, false, true);
-        emit MonopolyCore.FuelPaid(room, alice, false);
-        vm.prank(alice);
-        core.rollDice(room, true);
-    }
-
-    /// @notice 選擇不燒 → 碳權留著、黑煙 +10
-    function test_FuelChooseSmoke() public {
         core.h_giveCarbon(alice, 3);
         vm.expectEmit(true, true, false, true);
         emit MonopolyCore.SmokeAdded(room, alice, 10, 40);
         vm.prank(alice);
-        core.rollDice(room, false);
-        assertEq(carbon.balanceOf(alice), 3);
+        core.rollDice(room);
+        assertEq(carbon.balanceOf(alice), 5, "carbon kept, not burned as fuel");
+    }
+
+    // ───────────── 銷毀碳權：抵銷黑煙的不算淨零進度 ─────────────
+
+    /// @notice 黑煙 30 銷毀 3 片：前 2 片（⌈30/25⌉）抵銷黑煙，只有 1 片算進度
+    function test_RetireOffsetDoesNotCount() public {
+        core.h_giveCarbon(alice, 3);
+        vm.expectEmit(true, true, false, true);
+        emit MonopolyCore.CarbonRetired(room, alice, 3, 1);
+        vm.prank(alice);
+        core.retireCarbon(room, 3);
+        assertEq(core.getPlayer(room, alice).smoke, 0);
+        assertEq(core.getPlayer(room, alice).retired, 1);
+    }
+
+    /// @notice 黑煙 10 銷毀 1 片：那 1 片拿去抵銷（多抵的 15 浪費掉），進度 +0
+    function test_RetirePartialOffsetCountsNothing() public {
+        core.h_setSmoke(room, alice, 10);
+        core.h_giveCarbon(alice, 1);
+        vm.prank(alice);
+        core.retireCarbon(room, 1);
+        assertEq(core.getPlayer(room, alice).smoke, 0);
+        assertEq(core.getPlayer(room, alice).retired, 0);
+    }
+
+    /// @notice 黑煙 0 時銷毀，每片都算進度
+    function test_RetireWhenCleanCountsAll() public {
+        core.h_setSmoke(room, alice, 0);
+        core.h_giveCarbon(alice, 4);
+        vm.prank(alice);
+        core.retireCarbon(room, 4);
+        assertEq(core.getPlayer(room, alice).retired, 4);
     }
 
     // ───────────── 碳權交易所（森林、城市兩個 x·y=k AMM） ─────────────
@@ -872,15 +884,17 @@ contract FlashCarbonTest is Test {
         (,,,,,, winner, wt,) = core.getRoom(room);
     }
 
+    /// @dev 先把黑煙清成 0，讓銷毀的每一片都算淨零進度
     function _giveRetired(address who, uint256 n) internal {
+        core.h_setSmoke(room, who, 0);
         core.h_giveCarbon(who, n);
         vm.prank(who);
         core.retireCarbon(room, n);
     }
 
-    /// @notice 銷毀 45 片當下不會直接獲勝，要連續幾個回合結束時都是 0 黑煙
+    /// @notice 進度達標當下不會直接獲勝，要連續幾個回合結束時都是 0 黑煙
     function test_NetZeroNeedsCleanTurns() public {
-        _giveRetired(alice, 45);
+        _giveRetired(alice, core.WIN_RETIRED());
         assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing), "no instant win");
 
         _round(0);
@@ -896,7 +910,7 @@ contract FlashCarbonTest is Test {
 
     /// @notice 4 回合中容許 1 回合有黑煙：○ ✕ ○ ○ 達成
     function test_NetZeroToleratesOneDirtyTurn() public {
-        _giveRetired(alice, 45);
+        _giveRetired(alice, core.WIN_RETIRED());
         _round(0);
         _round(10);
         _round(0);
@@ -907,7 +921,7 @@ contract FlashCarbonTest is Test {
 
     /// @notice ✕ ✕ ○ ○ 不達成；結算那一回合有黑煙（○ ○ ○ ✕）也不達成
     function test_NetZeroFailsWithTwoDirtyOrDirtyNow() public {
-        _giveRetired(alice, 45);
+        _giveRetired(alice, core.WIN_RETIRED());
         _round(10);
         _round(10);
         _round(0);
@@ -921,7 +935,7 @@ contract FlashCarbonTest is Test {
     }
 
     function test_NetZeroDirtyFinalTurn() public {
-        _giveRetired(alice, 45);
+        _giveRetired(alice, core.WIN_RETIRED());
         _round(0);
         _round(0);
         _round(0);
@@ -929,14 +943,14 @@ contract FlashCarbonTest is Test {
         assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing));
     }
 
-    /// @notice 0 黑煙回合可以先累積，最後一回合再銷毀到 45 片；銷毀不夠就不算
+    /// @notice 0 黑煙回合可以先累積，最後一回合再銷毀到達標；銷毀不夠就不算
     function test_NetZeroCleanTurnsAccumulateBeforeRetiring() public {
-        _giveRetired(alice, 44);
+        _giveRetired(alice, core.WIN_RETIRED() - 1);
         _round(0);
         _round(0);
         _round(0);
         _round(0);
-        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing), "44 is not enough");
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing), "one short is not enough");
 
         _giveRetired(alice, 1);
         _round(0);
@@ -946,7 +960,7 @@ contract FlashCarbonTest is Test {
 
     /// @notice 被跳過的回合也算一個回合
     function test_SkippedTurnCountsForNetZero() public {
-        _giveRetired(alice, 45);
+        _giveRetired(alice, core.WIN_RETIRED());
         _round(0);
         _round(0);
         _round(0);
@@ -959,7 +973,7 @@ contract FlashCarbonTest is Test {
     }
 
     function test_CapitalistVictory() public {
-        core.h_setChips(room, bob, 9_900);
+        core.h_setChips(room, bob, 11_900);
         core.h_giveCarbon(bob, 1);
         vm.prank(bob);
         core.sellCarbon(room, 1, 0); // floor(6000/31) = 193，扣手續費 2 → 191

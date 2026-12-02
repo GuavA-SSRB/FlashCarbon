@@ -74,10 +74,10 @@ export const poolOfTile = (tile: number) => (tile < 12 ? 0 : 1);
 /// 保護區特化：和 MonopolyCore.Spec、ECO_YIELD、COMMERCE_YIELD_PCT 一致
 export const SPECS = [
   { id: 0, name: "生態", icon: "🌿", desc: "每次擲骰前產出「等級 × 2」片碳權" },
-  { id: 1, name: "商業", icon: "🏢", desc: "每次擲骰前收入「基礎價 25% × 等級」松果" },
+  { id: 1, name: "商業", icon: "🏢", desc: "每次擲骰前收入「基礎價 35% × 等級」松果" },
 ];
 export const ECO_YIELD = 2;
-export const COMMERCE_YIELD_PCT = 25;
+export const COMMERCE_YIELD_PCT = 35;
 
 export const tileValue = (t: TileMeta, level: number) =>
   level === 0 ? t.price : t.price + (t.price / 2) * (level - 1);

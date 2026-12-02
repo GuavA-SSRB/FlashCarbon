@@ -21,7 +21,10 @@ import {
   minOut,
   NET_ZERO_CLEAN,
   NET_ZERO_WINDOW,
+  FUEL_SMOKE,
   playerName,
+  retireCounted,
+  SMOKE_CUT,
   quoteBuy,
   quoteSell,
   short,
@@ -337,7 +340,7 @@ function Players({ game }: { game: GameView }) {
             </div>
             <div>🌰 {p.chips.toString()}</div>
             <div>🍃 {p.carbon.toString()}</div>
-            <div title="累計銷毀（治理聲譽 veCarbon）／淨零勝利門檻">
+            <div title="淨零進度（銷毀碳權中超過抵銷黑煙的片數 = 治理聲譽 veCarbon）／淨零勝利門檻">
               🌱 {p.retired.toString()}/{WIN_RETIRED.toString()}
             </div>
             <div title={`最近 ${NET_ZERO_WINDOW} 個自己的回合中，回合結束時 0 黑煙的回合數（淨零勝利要 ${NET_ZERO_CLEAN} 回合，而且結算當下 0 黑煙）`}>
@@ -366,7 +369,6 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const [amount, setAmount] = useState("1");
   const [borrow, setBorrow] = useState("5000");
   const [slots, setSlots] = useState<{ skill: number; target: number }[]>([{ skill: 0, target: 1 }]);
-  const [burnFuel, setBurnFuel] = useState(true);
   const [spec, setSpec] = useState(0);
   const timedOut = Date.now() / 1000 - game.turnStartedAt > 45;
 
@@ -383,7 +385,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const myPool = poolOfTile(me.position);
   const buyQ = quoteBuy(game.pools[myPool], n);
   const sellQ = quoteSell(game.pools[myPool], n);
-  const willBurn = burnFuel && me.carbon > 0n;
+  const retirePreview = retireCounted(me.smoke, n);
 
   return (
     <div className="card actions">
@@ -393,13 +395,10 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
       )}
 
       <div className="row">
-        <button disabled={busy || !myTurn || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId, burnFuel]))}>
+        <button disabled={busy || !myTurn || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
           🎲 擲骰
         </button>
-        <label className="small">
-          <input type="checkbox" checked={burnFuel} onChange={(e) => setBurnFuel(e.target.checked)} />
-          燃料：{willBurn ? "燒 1 片碳權" : "黑煙 +10"}
-        </label>
+        <span className="muted small">每次擲骰排放燃料黑煙 +{FUEL_SMOKE.toString()}</span>
       </div>
       <div className="row">
         <select value={spec} onChange={(e) => setSpec(+e.target.value)} title={SPECS[spec].desc}>
@@ -496,12 +495,16 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
           <button disabled={busy || sellQ === undefined} onClick={() => act("賣出碳權", c("sellCarbon", [roomId, n, minOut(sellQ!)]))}>
             賣出{sellQ !== undefined ? `（約 ${sellQ}）` : ""}
           </button>
-          <button disabled={busy} onClick={() => act("銷毀碳權", c("retireCarbon", [roomId, n]))}>
-            🌱 永久銷毀 Retire
+          <button
+            disabled={busy || n === 0n}
+            title={`前 ${retirePreview.offset} 片抵銷黑煙，${retirePreview.counted} 片算淨零進度`}
+            onClick={() => act("銷毀碳權", c("retireCarbon", [roomId, n]))}
+          >
+            🌱 永久銷毀 Retire（進度 +{retirePreview.counted.toString()}）
           </button>
         </div>
         <div className="muted small">
-          只能在你所在半邊棋盤的交易所買賣（第 0～11 格森林、12～23 格城市）。買越多越貴、賣越多越便宜；手續費 1% 留在池子裡。送出時容許 2% 滑點。銷毀每片抵 25 黑煙，沒有補貼。
+          只能在你所在半邊棋盤的交易所買賣（第 0～11 格森林、12～23 格城市）。買越多越貴、賣越多越便宜；手續費 1% 留在池子裡。送出時容許 2% 滑點。銷毀每片抵 {SMOKE_CUT.toString()} 黑煙，沒有補貼；要先抵掉身上的黑煙，多出來的片數才算淨零進度。
         </div>
       </details>
 
@@ -784,7 +787,7 @@ function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
 
   return (
     <details open={isCouncil || !!game.pending}>
-      <summary>🏛️ 森林議會 DAO（你的投票權重：{power.toString()} = 1 + 已銷毀碳權）</summary>
+      <summary>🏛️ 森林議會 DAO（你的投票權重：{power.toString()} = 1 + 淨零進度）</summary>
       {game.pending && (
         <div className="row">
           第 {game.pending.round} 回合的提案「{BILLS[game.pending.bill]}」投票結束：贊成 {game.pending.yes.toString()} / 反對{" "}
@@ -837,9 +840,9 @@ function ReportCard({ game, roomId }: { game: GameView; roomId: bigint }) {
       <h3>賽後學習報告卡</h3>
       <ul>
         <li>你在這台裝置上觸發的閃電貸「原子性回滾」：{readRollbacks(roomId)} 次 —— 回滾的交易不會留下任何鏈上狀態，就像從沒發生過。</li>
-        <li>全場永久銷毀碳權：{totalRetired.toString()} 片；全場剩餘黑煙：{totalSmoke.toString()}</li>
+        <li>全場淨零進度（不含抵銷黑煙的碳權）：{totalRetired.toString()} 片；全場剩餘黑煙：{totalSmoke.toString()}</li>
         <li>
-          反思：本局的碳權除了開局注入交易所的一批，只能由「生態地主」產出，而商業地主要買碳權來抵銷擲骰的排放 —— 真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？
+          反思：本局的碳權除了開局注入交易所的一批，只能由「生態地主」產出，而每次擲骰都會排煙，商業地主要買碳權來抵銷 —— 真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？
         </li>
       </ul>
     </div>
