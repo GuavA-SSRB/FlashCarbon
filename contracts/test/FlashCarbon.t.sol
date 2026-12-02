@@ -124,6 +124,36 @@ contract FlashCarbonTest is Test {
         core.rollDice(room);
     }
 
+    function test_SixPlayersThenRoomFull() public {
+        address[6] memory ps =
+            [makeAddr("p1"), makeAddr("p2"), makeAddr("p3"), makeAddr("p4"), makeAddr("p5"), makeAddr("p6")];
+        vm.prank(ps[0]);
+        uint256 r = core.createRoom();
+        for (uint256 i = 1; i < 6; i++) {
+            vm.prank(ps[i]);
+            core.joinRoom(r);
+        }
+        assertEq(core.MAX_PLAYERS(), 6);
+        vm.prank(makeAddr("p7"));
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.RoomFull.selector));
+        core.joinRoom(r);
+
+        vm.prank(ps[0]);
+        core.startGame(r);
+        // 六個人各走一回合：前端固定 gas 上限 3,000,000，每一步都要遠低於它
+        for (uint256 i = 0; i < 6; i++) {
+            vm.startPrank(ps[i]);
+            uint256 g = gasleft();
+            core.rollDice(r);
+            core.endTurn(r);
+            assertLt(g - gasleft(), 3_000_000, "gas under GAS_LIMIT");
+            vm.stopPrank();
+        }
+        (,,,, uint16 round,,,,, address[] memory players) = core.getRoom(r);
+        assertEq(players.length, 6);
+        assertEq(round, 2);
+    }
+
     function test_FullRoundAdvances() public {
         address[3] memory order = [alice, bob, carol];
         for (uint256 i = 0; i < 3; i++) {

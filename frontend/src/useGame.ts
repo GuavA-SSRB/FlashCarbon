@@ -3,6 +3,7 @@ import type { Address } from "viem";
 import { account, addresses, carbon, core, dao, publicClient } from "./chain";
 import { BILLS, BUY_VOTE_WINDOW, SKILLS, TILES } from "./board";
 
+export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
 export const STATUS = ["None", "Lobby", "Playing", "Finished"] as const;
 export const WIN_TYPES = ["", "資本家路線：資金突破 50,000", "淨零霸主路線：累計銷毀 20 片碳權", "20 回合結束：資金最多"];
 
