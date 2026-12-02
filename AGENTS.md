@@ -8,7 +8,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 - `contracts/`：Foundry 專案（Solidity 0.8.28、OpenZeppelin 5）。`contracts/lib/` 是 git submodule，**不要修改**。
 - `frontend/`：Vite + React 19 + TypeScript + viem，用 Burner Wallet 連本機 Anvil（chainId 31337）。
-- `scripts/`：`start.mjs`（一鍵啟動）、`sync-abi.mjs`（ABI 同步）、`foundry.mjs`（Foundry 指令包裝）。
+- `scripts/`：`start.mjs`（一鍵啟動）、`share.mjs`（透過 Cloudflare tunnel 公開分享）、`devenv.mjs`（前兩者共用的子程式管理與埠號檢查）、`sync-abi.mjs`（ABI 同步）、`foundry.mjs`（Foundry 指令包裝）。
 
 ## 常用指令（都在根目錄執行）
 
@@ -18,6 +18,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 | 前端型別檢查 | `npm --prefix frontend run typecheck` |
 | 部署並同步 ABI（需要 Anvil 在跑） | `npm run deploy` |
 | 全部啟動 | `npm start` |
+| 公開給不同網路的人玩（需要 cloudflared） | `npm run share` |
 
 - **一律透過 npm 腳本或 `node scripts/foundry.mjs forge …` 呼叫 Foundry**，不要直接打 `forge` / `anvil`：Windows 上裝了 Laravel Herd 時，PATH 裡的 `forge` 會是 Laravel Forge CLI。
 - 提交前至少跑過 `npm run test` 和 typecheck，兩者都要通過。
@@ -56,7 +57,8 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 - 前端每秒輪詢鏈上狀態（`useGame.ts`），不要改成依賴 WebSocket 或事件訂閱。
 - Burner Wallet 私鑰存在 sessionStorage，每個分頁一位玩家；不要改成 localStorage，否則同一個瀏覽器的分頁會共用錢包。
 - 碳權買賣（含碳權閃電貸的每一步）一律帶滑點保護：用 `useGame.ts` 的 `maxIn` / `minOut` 算上下限，不要傳 0 或無上限。
-- RPC 位址由 `location.hostname` 推出（區網其他電腦也能連），不要寫死 `localhost`。
+- RPC 位址由 `location.hostname` 推出（區網其他電腦也能連），不要寫死 `localhost`。`npm run share` 用 `VITE_RPC_URL=/rpc` 打包，`chain.ts` 會把相對路徑換成完整網址。
+- 前端新增用到的 RPC 方法時，要加進 `scripts/share.mjs` 的 `READ_METHODS` 或 `WRITE_METHODS` 白名單，否則 `npm run share` 時會被擋。
 
 ## 寫作慣例
 
