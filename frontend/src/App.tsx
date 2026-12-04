@@ -449,7 +449,9 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
         </button>
         {here.kind === "property" && (
           <button disabled={busy || !canUpgrade} onClick={() => act("升級", c("upgradeTile", [roomId]))}>
-            升級 ${Math.floor(tileValue(here, game.levels[me.position]) / 2)}
+            {game.levels[me.position] >= 3
+              ? "已達最高等級"
+              : `升級 $${Math.floor(tileValue(here, game.levels[me.position]) / 2)}`}
           </button>
         )}
         <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>
