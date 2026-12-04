@@ -6,7 +6,7 @@ import {MonopolyCore} from "./MonopolyCore.sol";
 /// @title 森林議會 GreenDAO
 /// @notice 每 3 回合（第 3、6、9…回合）開放一次快速投票。
 ///         投票權重 = 1（每位玩家的基本票）+ 治理聲譽 veCarbon（淨零進度：累計銷毀碳權中超過抵銷黑煙的片數）。
-///         投票在提案的那一回合內進行，回合結束後任何人都可以執行通過的法案。
+///         投票在提案的那一回合內進行，整輪結束時由遊戲合約自動結算並執行通過的法案。
 /// @dev 刻意不用 OpenZeppelin Governor：它以區塊數計時、需要 Timelock 與可轉讓的投票代幣，
 ///      不符合「回合制 + 不可轉讓聲譽」的遊戲節奏。這個合約約百行，方便在報告中逐行解釋。
 contract GreenDAO {
@@ -38,6 +38,7 @@ contract GreenDAO {
     event Voted(uint256 indexed proposalId, address indexed voter, bool support, uint256 weight);
     event Executed(uint256 indexed proposalId, bool passed);
 
+    error NotCore();
     error NotPlayer();
     error NotCouncilRound(uint16 round);
     error AlreadyProposed();
@@ -84,8 +85,20 @@ contract GreenDAO {
         emit Voted(id, msg.sender, support, w);
     }
 
-    /// @notice 回合結束後執行；贊成 > 反對才算通過
+    /// @notice 遊戲進入下一輪時自動結算。沒有提案或已結算時直接返回。
+    function settleRound(uint256 roomId, uint16 round) external {
+        if (msg.sender != address(core)) revert NotCore();
+        uint256 id = proposalOfRound[roomId][round];
+        if (id == 0 || proposals[id].executed) return;
+        _execute(id);
+    }
+
+    /// @notice 保留補執行入口，供尚未結算的舊提案使用。
     function execute(uint256 id) external {
+        _execute(id);
+    }
+
+    function _execute(uint256 id) internal {
         Proposal storage p = proposals[id];
         if (p.round == 0) revert BadProposal();
         if (p.executed) revert AlreadyExecuted();

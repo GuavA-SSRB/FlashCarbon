@@ -3,6 +3,10 @@ pragma solidity ^0.8.24;
 
 import {CarbonToken} from "./CarbonToken.sol";
 
+interface IGreenDAO {
+    function settleRound(uint256 roomId, uint16 round) external;
+}
+
 /// @title 大總管樹精 MonopolyCore
 /// @notice FlashCarbon 碳權博弈大富翁的主合約：房間、回合、擲骰、買地、過路費、
 ///         閃電貸組合技、碳權交易所（每個房間一個 x·y=k 池）、碳權閃電貸、碳債鎖定與勝利判定。
@@ -901,6 +905,8 @@ contract MonopolyCore {
         if (next >= r.players.length) {
             next = 0;
             r.round += 1;
+            // 整輪最後一位玩家結算完畢後，立即執行該輪議會結果。
+            if (dao != address(0)) IGreenDAO(dao).settleRound(roomId, r.round - 1);
             if (r.round > MAX_ROUNDS) {
                 _finish(roomId, r, _richest(roomId, r), WinType.RoundLimit);
                 return;

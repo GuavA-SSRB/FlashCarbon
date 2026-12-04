@@ -3398,6 +3398,24 @@ export const daoAbi = [
   },
   {
     "type": "function",
+    "name": "settleRound",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "round",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "vote",
     "inputs": [
       {
@@ -3543,6 +3561,11 @@ export const daoAbi = [
   {
     "type": "error",
     "name": "BadProposal",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotCore",
     "inputs": []
   },
   {

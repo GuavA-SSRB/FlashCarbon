@@ -853,7 +853,7 @@ function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
               </button>
             </>
           )}
-          <span className="muted small">這回合結束後才能執行</span>
+          <span className="muted small">所有玩家完成這一輪後，議會結果會自動執行</span>
         </div>
       )}
     </details>

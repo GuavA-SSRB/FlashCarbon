@@ -88,6 +88,7 @@ export function explainError(e: unknown): { name: string; text: string } {
 }
 
 const ERROR_TEXT: Record<string, (a: string[]) => string> = {
+  NotCore: () => "只有遊戲合約可以自動結算議會",
   NotYourTurn: () => "還沒輪到你",
   AlreadyRolled: () => "這回合已經擲過骰子了",
   MustRollFirst: () => "要先擲骰子",
