@@ -543,7 +543,7 @@ contract MonopolyCore {
         if (block.timestamp > v.startedAt + BUY_VOTE_WINDOW) revert BuyVoteEnded();
     }
 
-    /// @notice 升級目前所在、自己擁有的保護區（花費基礎價的一半）
+    /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）
     function upgradeTile(uint256 roomId) external onlyCurrent(roomId) activeTurn(roomId) {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
@@ -551,8 +551,8 @@ contract MonopolyCore {
         uint8 tile = p.position;
         if (r.owners[tile] != msg.sender) revert NotOwner();
         if (r.levels[tile] >= 3) revert MaxLevel();
-        (,, uint256 price) = tileInfo(tile);
-        _spend(p, price / 2);
+        uint256 cost = tileValue(tile, r.levels[tile]) / 2;
+        _spend(p, cost);
         r.levels[tile] += 1;
         emit TileUpgraded(roomId, msg.sender, tile, r.levels[tile]);
     }
@@ -1053,11 +1053,14 @@ contract MonopolyCore {
         return (TileKind.Property, group, price);
     }
 
-    /// @notice 地塊目前價值：基礎價 + 每次升級的投入（基礎價的一半）
+    /// @notice 地塊目前價值：基礎價加上累計升級金額，每次升級投入升級前價值的一半
     function tileValue(uint8 tile, uint8 level) public pure returns (uint256) {
         (,, uint256 base) = tileInfo(tile);
-        if (level == 0) return base;
-        return base + (base / 2) * (level - 1);
+        uint256 value = base;
+        for (uint8 i = 1; i < level; i++) {
+            value += value / 2;
+        }
+        return value;
     }
 
     function rentOf(uint8 tile, uint8 level) public pure returns (uint256) {

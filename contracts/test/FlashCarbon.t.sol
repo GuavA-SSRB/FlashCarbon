@@ -192,6 +192,56 @@ contract FlashCarbonTest is Test {
         assertEq(core.getPlayer(room, alice).chips, 5_000 - 800 - 400);
     }
 
+    /// @notice 六種基礎價都依目前價值計費，連續升級時同步累計價值。
+    function test_UpgradeCostUsesCurrentValue() public {
+        uint256[6] memory bases = [uint256(800), 1000, 1200, 1400, 1600, 1800];
+        for (uint8 tile; tile < 24; tile++) {
+            (MonopolyCore.TileKind kind, uint8 group, uint256 base) = core.tileInfo(tile);
+            if (kind != MonopolyCore.TileKind.Property) continue;
+            assertEq(base, bases[group]);
+            core.h_setTile(room, tile, alice, 1);
+            core.h_land(room, alice, tile);
+            core.h_setChips(room, alice, 10_000);
+            vm.startPrank(alice);
+            core.upgradeTile(room);
+            uint256 first = base / 2;
+            assertEq(core.getPlayer(room, alice).chips, 10_000 - first);
+            assertEq(core.tileValue(tile, 2), base + first);
+            core.upgradeTile(room);
+            uint256 second = (base + first) / 2;
+            assertEq(core.getPlayer(room, alice).chips, 10_000 - first - second);
+            assertEq(core.tileValue(tile, 3), base + first + second);
+            assertEq(core.rentOf(tile, 3), base / 5 * 3);
+            vm.expectRevert(abi.encodeWithSelector(MonopolyCore.MaxLevel.selector));
+            core.upgradeTile(room);
+            vm.stopPrank();
+        }
+    }
+
+    function test_SecondUpgradeRequiresHigherCost() public {
+        core.h_setTile(room, 23, alice, 2); // 雨林，基礎價 1800
+        core.h_land(room, alice, 23);
+        core.h_setChips(room, alice, 1_349);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.InsufficientChips.selector, 1_350, 1_349));
+        core.upgradeTile(room);
+        (, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(levels[23], 2);
+        assertEq(core.getPlayer(room, alice).chips, 1_349);
+    }
+
+    function test_VampirePaysUpdatedLevelThreeValue() public {
+        core.h_setTile(room, 23, bob, 3);
+        assertEq(core.tileValue(23, 3), 4_050);
+        vm.prank(alice);
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, 23));
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 4_860);
+        assertEq(core.getPlayer(room, alice).chips, 140);
+        (address[24] memory owners, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(owners[23], alice);
+        assertEq(levels[23], 3);
+    }
+
     // ───────────── 買地投票與黑煙賄選 ─────────────
 
     function _apply(uint8 tile) internal {
