@@ -54,6 +54,7 @@ export interface ProposalView {
 }
 
 /// 對應合約的 BuyStatus：沒申請／投票中／賄選中（有人反對而暫停）／通過／沒通過
+export const TURN_TIMEOUT = 120;
 export const BUY_STATUS = ["None", "Voting", "Bribing", "Passed", "Rejected"] as const;
 /// 對應合約的 Ballot
 export const BALLOT = ["None", "Yes", "No"] as const;
@@ -83,6 +84,8 @@ export interface GameView {
   rolled: boolean;
   round: number;
   turnStartedAt: number;
+  turnPausedAt: number;
+  chainTime: number;
   winner: Address;
   winType: number;
   players: PlayerView[];
@@ -145,8 +148,8 @@ async function readProposal(roomId: bigint, round: number): Promise<ProposalView
   return { id, bill: Number(bill), round: Number(pRound), yes, no, executed, iVoted };
 }
 
-async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs: readonly Address[]) {
-  const v = await publicClient.readContract({ ...core, functionName: "getBuyVote", args: [roomId] });
+async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs: readonly Address[], blockNumber: bigint) {
+  const v = await publicClient.readContract({ ...core, blockNumber, functionName: "getBuyVote", args: [roomId] });
   if (v.id === 0n) return undefined;
   const [voters, applicantCanBribe] = await Promise.all([
     Promise.all(
@@ -154,14 +157,14 @@ async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs
         .filter((a) => a !== applicant)
         .map(async (a): Promise<BuyVoterView> => {
           const [ballot, offer] = await Promise.all([
-            publicClient.readContract({ ...core, functionName: "ballots", args: [v.id, a] }),
-            publicClient.readContract({ ...core, functionName: "bribeOffer", args: [v.id, a] }),
+            publicClient.readContract({ ...core, blockNumber, functionName: "ballots", args: [v.id, a] }),
+            publicClient.readContract({ ...core, blockNumber, functionName: "bribeOffer", args: [v.id, a] }),
           ]);
           return { address: a, ballot: BALLOT[ballot], offer };
         }),
     ),
     applicant
-      ? publicClient.readContract({ ...core, functionName: "canBribe", args: [roomId, applicant] })
+      ? publicClient.readContract({ ...core, blockNumber, functionName: "canBribe", args: [roomId, applicant] })
       : Promise.resolve(false),
   ]);
   return {
@@ -178,14 +181,15 @@ async function readBuyVote(roomId: bigint, applicant: Address | undefined, addrs
 }
 
 async function loadGame(roomId: bigint): Promise<GameView> {
+  const block = await publicClient.getBlock();
   const [room, board, forest, city, flashRound] = await Promise.all([
-    publicClient.readContract({ ...core, functionName: "getRoom", args: [roomId] }),
+    publicClient.readContract({ ...core, functionName: "getRoom", args: [roomId], blockNumber: block.number }),
     publicClient.readContract({ ...core, functionName: "getBoard", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 0] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 1] }),
     publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, account.address] }),
   ]);
-  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs] = room;
+  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs, turnPausedAt] = room;
 
   const players = await Promise.all(
     addrs.map(async (a): Promise<PlayerView> => {
@@ -220,7 +224,7 @@ async function loadGame(roomId: bigint): Promise<GameView> {
   const [current, pendingRaw, buyVote] = await Promise.all([
     r % 3 === 0 ? readProposal(roomId, r) : Promise.resolve(undefined),
     readProposal(roomId, lastCouncil),
-    readBuyVote(roomId, addrs[currentIdx], addrs),
+    readBuyVote(roomId, addrs[currentIdx], addrs, block.number),
   ]);
 
   return {
@@ -230,6 +234,8 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     rolled,
     round: r,
     turnStartedAt: Number(turnStartedAt),
+    turnPausedAt: Number(turnPausedAt),
+    chainTime: Number(block.timestamp),
     winner,
     winType,
     players,

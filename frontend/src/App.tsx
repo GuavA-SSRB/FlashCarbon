@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { decodeEventLog } from "viem";
 import { account, core, dao, ensureGas, explainError, GAS_LIMIT, publicClient, send, walletClient } from "./chain";
 import {
@@ -17,7 +17,9 @@ import {
   tileValue,
 } from "./board";
 import {
+  BUY_STATUS,
   MAX_PLAYERS,
+  TURN_TIMEOUT,
   maxIn,
   minOut,
   NET_ZERO_CLEAN,
@@ -60,6 +62,38 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const { game, logs, error } = useGame(roomId);
+  const sending = useRef(false);
+  const lastAutoAttempt = useRef<{ key: string; at: number } | null>(null);
+
+  useEffect(() => {
+    if (!ready || busy || sending.current || roomId === null || game?.status !== "Playing") return;
+    if (!game.players.some((p) => p.address === account.address)) return;
+
+    const vote = game.buyVote;
+    if (game.turnPausedAt) {
+      if (!vote) return;
+      const expired = game.chainTime > vote.startedAt + BUY_VOTE_WINDOW;
+      const allVoted = vote.status === "Voting" && vote.yes + vote.no === game.players.length - 1;
+      const noObjectors = vote.status === "Bribing" && vote.no === 0;
+      if (!expired && !allVoted && !noObjectors) return;
+    } else if (game.chainTime < game.turnStartedAt + TURN_TIMEOUT) {
+      return;
+    }
+
+    const stage = BUY_STATUS.indexOf(vote?.status ?? "None");
+    const voteId = vote?.id ?? 0n;
+    const key = [roomId, game.round, game.currentIdx, voteId, stage].join(":");
+    if (lastAutoAttempt.current?.key === key && Date.now() - lastAutoAttempt.current.at < 3000) return;
+    lastAutoAttempt.current = { key, at: Date.now() };
+    sending.current = true;
+    setBusy(true);
+    send({ ...core, functionName: "advanceIfReady", args: [roomId, game.round, game.currentIdx, voteId, stage] })
+      .catch(() => { /* 暫時連線失敗時，後續輪詢會重試。 */ })
+      .finally(() => {
+        sending.current = false;
+        setBusy(false);
+      });
+  }, [ready, busy, roomId, game]);
 
   useEffect(() => {
     ensureGas()
@@ -72,6 +106,8 @@ export default function App() {
 
   /// 所有按鈕共用：送交易、顯示結果、統計閃電貸回滾次數
   async function act(label: string, fn: () => Promise<unknown>) {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setToast(null);
     try {
@@ -89,6 +125,7 @@ export default function App() {
       }
       setToast({ ok: false, text });
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -238,12 +275,8 @@ function Table(props: { game: GameView; roomId: bigint; busy: boolean; act: Act;
 
 function Board({ game, selected, onSelect }: { game: GameView; selected: number | null; onSelect: (t: number) => void }) {
   const cur = game.players[game.currentIdx];
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
-  }, []);
-  const left = Math.max(0, 45 - Math.floor(now / 1000 - game.turnStartedAt));
+  const paused = game.turnPausedAt !== 0;
+  const left = Math.max(0, game.turnStartedAt + TURN_TIMEOUT - (game.turnPausedAt || game.chainTime));
 
   return (
     <div className="board">
@@ -298,7 +331,9 @@ function Board({ game, selected, onSelect }: { game: GameView; selected: number 
             <div className="dice">
               🎲 {cur.die1 || "-"} + {cur.die2 || "-"}
             </div>
-            <div className={left < 10 ? "timer warn" : "timer"}>⏱ {left} 秒</div>
+            <div className={!paused && left < 10 ? "timer warn" : "timer"}>
+              {paused ? `⏸ 暫停（剩 ${left} 秒）` : left > 0 ? `⏱ ${left} 秒` : "⏱ 時間到，等待結算"}
+            </div>
           </>
         )}
         {selected !== null && <TileDetail game={game} tile={selected} />}
@@ -371,15 +406,15 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const [borrow, setBorrow] = useState("5000");
   const [slots, setSlots] = useState<{ skill: number; target: number }[]>([{ skill: 0, target: 1 }]);
   const [spec, setSpec] = useState(0);
-  const timedOut = Date.now() / 1000 - game.turnStartedAt > 45;
+  const canAct = myTurn && !game.turnPausedAt && game.chainTime < game.turnStartedAt + TURN_TIMEOUT;
 
   if (!me) return <div className="card">你在觀戰中（不是這個房間的玩家）。</div>;
 
   const here = TILES[me.position];
   const hereOwner = game.owners[me.position];
   // 每回合只能申請一次；申請後要等其他人投票，通過才會買下
-  const canApply = myTurn && game.rolled && here.kind === "property" && game.levels[me.position] === 0 && !game.buyVote;
-  const canUpgrade = myTurn && game.rolled && hereOwner === account.address && game.levels[me.position] < 3;
+  const canApply = canAct && game.rolled && here.kind === "property" && game.levels[me.position] === 0 && !game.buyVote;
+  const canUpgrade = canAct && game.rolled && hereOwner === account.address && game.levels[me.position] < 3;
   const locked = me.smoke > 100n;
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
   const n = BigInt(amount || "0");
@@ -396,7 +431,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
       )}
 
       <div className="row">
-        <button disabled={busy || !myTurn || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
+        <button disabled={busy || !canAct || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
           🎲 擲骰
         </button>
         <span className="muted small">每次擲骰排放燃料黑煙 +{FUEL_SMOKE.toString()}</span>
@@ -417,14 +452,9 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
             升級 ${here.price / 2}
           </button>
         )}
-        <button disabled={busy || !myTurn || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>
+        <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>
           結束回合
         </button>
-        {!myTurn && timedOut && (
-          <button className="secondary" disabled={busy} onClick={() => act("強制跳過", c("skipTurn", [roomId]))}>
-            ⏰ 跳過超時玩家
-          </button>
-        )}
       </div>
 
       {game.buyVote && <BuyVotePanel game={game} roomId={roomId} busy={busy} act={act} />}
@@ -467,7 +497,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
             </button>
           )}
           <button
-            disabled={busy || !myTurn || locked}
+            disabled={busy || !canAct || locked}
             onClick={() =>
               act(
                 "閃電貸組合技",
@@ -682,10 +712,9 @@ function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: big
     );
   }
 
-  const elapsed = Date.now() / 1000 - v.startedAt;
-  const left = Math.max(0, Math.ceil(BUY_VOTE_WINDOW - elapsed));
-  // 多留 1 秒緩衝：合約要「超過」30 秒才能在沒全員投票的情況下結算
-  const timeUp = elapsed > BUY_VOTE_WINDOW + 1;
+  const elapsed = game.chainTime - v.startedAt;
+  const left = Math.max(0, BUY_VOTE_WINDOW - elapsed);
+  const timeUp = elapsed > BUY_VOTE_WINDOW;
   const allVoted = v.voters.every((x) => x.ballot !== "None");
   const mine = v.voters.find((x) => x.address === account.address);
   const smokeOf = (a: string) => game.players.find((p) => p.address === a)?.smoke ?? 0n;

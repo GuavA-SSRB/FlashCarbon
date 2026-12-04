@@ -474,6 +474,39 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "advanceIfReady",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "round",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "currentIdx",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "voteId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "stage",
+        "type": "uint8",
+        "internalType": "enum MonopolyCore.BuyStatus"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "applyBuy",
     "inputs": [
       {
@@ -1073,6 +1106,11 @@ export const monopolyAbi = [
         "name": "players",
         "type": "address[]",
         "internalType": "address[]"
+      },
+      {
+        "name": "turnPausedAt",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -2660,6 +2698,16 @@ export const monopolyAbi = [
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "TurnExpired",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TurnPaused",
+    "inputs": []
   },
   {
     "type": "error",

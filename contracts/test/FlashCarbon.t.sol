@@ -108,7 +108,7 @@ contract FlashCarbonTest is Test {
     // ───────────── 大廳與回合 ─────────────
 
     function test_StartState() public view {
-        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps) = core.getRoom(room);
+        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,) = core.getRoom(room);
         assertEq(host, alice);
         assertEq(uint8(st), uint8(MonopolyCore.Status.Playing));
         assertEq(round, 1);
@@ -157,7 +157,7 @@ contract FlashCarbonTest is Test {
             assertLt(g - gasleft(), 3_000_000, "gas under GAS_LIMIT");
             vm.stopPrank();
         }
-        (,,,, uint16 round,,,, address[] memory players) = core.getRoom(r);
+        (,,,, uint16 round,,,, address[] memory players,) = core.getRoom(r);
         assertEq(players.length, 6);
         assertEq(round, 2);
     }
@@ -469,23 +469,75 @@ contract FlashCarbonTest is Test {
         assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
     }
 
-    function test_BuyVoteClearedWhenTurnEnds() public {
+    function test_BuyVotePausesTurnThroughBribing() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 110);
         _apply(T1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnPaused.selector));
+        core.endTurn(room);
+
+        vm.prank(bob);
+        core.voteBuy(room, false);
+        vm.prank(carol);
+        core.voteBuy(room, true);
+        uint256 id = core.getBuyVote(room).id;
+        vm.warp(start + 121);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
+
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
+
+        vm.warp(start + 152);
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Bribing);
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
+
+        (,,,,, uint64 resumedStart,,,, uint64 pausedAt) = core.getRoom(room);
+        assertEq(resumedStart, start + 42);
+        assertEq(pausedAt, 0);
+        vm.warp(start + 161);
         vm.prank(alice);
         core.endTurn(room);
         assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.None));
     }
 
-    function test_SkipTurnAfterTimeout() public {
+    function test_AutoResolveBuyWhenVotersAreAbsent() public {
+        _apply(T1);
+        uint256 id = core.getBuyVote(room).id;
+        vm.warp(block.timestamp + 31);
         vm.prank(bob);
-        vm.expectRevert(MonopolyCore.TimeoutNotReached.selector);
-        core.skipTurn(room);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T1], alice);
+        assertEq(core.getPlayer(room, alice).chips, 4_200);
+    }
 
-        vm.warp(block.timestamp + 46);
+    function test_SkipTurnAfterTimeout() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 119);
         vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
         core.skipTurn(room);
-        (,, uint8 idx,,,,,,) = core.getRoom(room);
-        assertEq(idx, 1); // 輪到 bob
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        (,, uint8 idx,,,,,,,) = core.getRoom(room);
+        assertEq(idx, 0);
+
+        vm.warp(start + 120);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnExpired.selector));
+        core.rollDice(room);
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        vm.warp(start + 240);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        (,, idx,,,,,,,) = core.getRoom(room);
+        assertEq(idx, 1);
     }
 
     // ───────────── 閃電貸：原子性回滾 ─────────────
@@ -929,7 +981,7 @@ contract FlashCarbonTest is Test {
     }
 
     function _winType() internal view returns (MonopolyCore.WinType wt, address winner) {
-        (,,,,,, winner, wt,) = core.getRoom(room);
+        (,,,,,, winner, wt,,) = core.getRoom(room);
     }
 
     /// @dev 先把黑煙清成 0，讓銷毀的每一片都算淨零進度
@@ -1013,7 +1065,7 @@ contract FlashCarbonTest is Test {
         _round(0);
         _round(0);
         core.h_setSmoke(room, alice, 0);
-        vm.warp(block.timestamp + 46);
+        vm.warp(block.timestamp + 120);
         vm.prank(bob);
         core.skipTurn(room); // 跳過 alice 的第 4 回合
         (MonopolyCore.WinType wt,) = _winType();
