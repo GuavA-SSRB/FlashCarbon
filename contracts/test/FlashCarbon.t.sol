@@ -1140,6 +1140,48 @@ contract FlashCarbonTest is Test {
         dao.propose(room, GreenDAO.Bill.HeavyTax);
     }
 
+    function _passHeavyTaxAtRoundEnd() internal {
+        core.h_setRound(room, 3);
+        core.h_setSmoke(room, carol, 100);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        vm.prank(alice);
+        dao.vote(id, true);
+        _round(30);
+    }
+
+    function test_HeavyTaxDistributionWinsAtThreshold() public {
+        core.h_setChips(room, alice, 11_500);
+        core.h_setChips(room, carol, 4_000);
+        _passHeavyTaxAtRoundEnd();
+        assertEq(core.getPlayer(room, alice).chips, 12_000);
+        assertEq(core.getPlayer(room, bob).chips, 5_500);
+        assertEq(core.getPlayer(room, carol).chips, 3_000);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, alice);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
+    function test_HeavyTaxDistributionBelowThresholdDoesNotWin() public {
+        core.h_setChips(room, alice, 11_499);
+        core.h_setChips(room, carol, 4_000);
+        _passHeavyTaxAtRoundEnd();
+        assertEq(core.getPlayer(room, alice).chips, 11_999);
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing));
+    }
+
+    function test_HeavyTaxMultipleQualifiersChooseRichest() public {
+        core.h_setChips(room, alice, 11_600);
+        core.h_setChips(room, bob, 11_900);
+        core.h_setChips(room, carol, 4_000);
+        _passHeavyTaxAtRoundEnd();
+        assertEq(core.getPlayer(room, alice).chips, 12_100);
+        assertEq(core.getPlayer(room, bob).chips, 12_400);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, bob);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
     function test_DaoAutoExecutesAtRoundEnd() public {
         core.h_setRound(room, 3);
         core.h_setSmoke(room, alice, 80);

@@ -851,6 +851,8 @@ contract MonopolyCore {
             if (r.players[i] != king) states[roomId][r.players[i]].chips += share;
         }
         emit BillApplied(roomId, 0, king, tax);
+        // 先完成所有分配，再檢查最富有者，避免中途結束而漏發其他玩家。
+        _checkWin(roomId, r, _richest(roomId, r));
     }
 
     /// @notice 法案 1：全面碳稅。每位玩家接下來 LEVY_TURNS 個自己的回合，回合結束時繳「黑煙 × LEVY_PER_SMOKE」，
@@ -907,6 +909,7 @@ contract MonopolyCore {
             r.round += 1;
             // 整輪最後一位玩家結算完畢後，立即執行該輪議會結果。
             if (dao != address(0)) IGreenDAO(dao).settleRound(roomId, r.round - 1);
+            if (r.status != Status.Playing) return; // 議會分配觸發資本家勝利
             if (r.round > MAX_ROUNDS) {
                 _finish(roomId, r, _richest(roomId, r), WinType.RoundLimit);
                 return;
