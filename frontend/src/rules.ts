@@ -1,0 +1,42 @@
+// 規則數值：前端還沒有的合約常數集中放在這裡，規則說明、閃電貸預覽和面板文字都從這裡讀。
+// 已經在 useGame.ts / board.ts 的常數（WIN_CHIPS、FUEL_SMOKE、ECO_YIELD…）請直接 import，不要在這裡重複定義。
+// 改了合約的規則數值，這裡要一起改（見 AGENTS.md「必須保持同步的地方」）。
+
+/// MonopolyCore 最上方的常數
+export const START_CHIPS = 5_000n;
+export const START_SMOKE = 30n;
+export const GO_SALARY = 1_000n;
+export const MAX_ROUNDS = 20;
+export const GROUP_BONUS = 2;
+export const SMOKE_LOCK = 100n;
+export const SMOKE_PER_FLASH = 20n; // 技能閃電貸和碳權閃電貸共用
+export const SMOKE_FACTORY = 20n;
+export const FLASH_RATE = 5n; // %
+export const FLASH_RATE_GROUP = 3n; // % 集齊同色系（微電網共鳴）
+export const FLASH_MAX_BORROW = 30_000n;
+export const CARBON_FLASH_FEE = 2n; // %
+export const LEVY_PER_SMOKE = 5n;
+export const LEVY_TURNS = 3;
+export const BRIBE_COOLDOWN = 2;
+export const POOL_START = [
+  { carbon: 30n, chips: 6_000n }, // FOREST_POOL_CARBON / FOREST_POOL_CHIPS
+  { carbon: 15n, chips: 3_000n }, // CITY_POOL_CARBON / CITY_POOL_CHIPS
+];
+
+/// MonopolyCore 裡直接寫在邏輯中的數值（不是常數，改合約時要一起對照）
+export const MAX_LEVEL = 3; // upgradeTile、吸血鬼升級的上限
+export const CARBON_TAX_PER_SMOKE = 10n; // 碳稅局：黑煙 × 10
+export const HEAVY_TAX_PCT = 25n; // 法案 0：applyHeavyTax 的 chips / 4
+export const CHANCE = { grant: 800n, fine: 500n, leak: 15n }; // _resolveTile 的機會卡
+export const SKILL_SLOTS = 2; // 一般技能槽；微電網共鳴 +1
+
+/// _useSkill 的數值
+export const VAMPIRE = { payPct: 120n, smoke: 40n };
+export const RUG_PULL = { payoutPct: 150n, minLevel: 2, smoke: 30n };
+export const ROBIN_HOOD = { fee: 300n, taxPct: 10n, smoke: 30n };
+
+/// GreenDAO
+export const VOTE_EVERY = 3;
+
+/// 前端顯示用：把 bigint / number 加上千分位
+export const fmt = (x: bigint | number) => x.toLocaleString("en-US");

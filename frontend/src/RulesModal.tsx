@@ -1,0 +1,203 @@
+// 遊戲內「📖 規則」按鈕與說明視窗。數字一律從常數讀，規則改了這裡會跟著變；
+// 文字敘述（不是數字的部分）改規則時要對照 README「目前實作的規則」和 HOW_TO_PLAY.md。
+import { useEffect, useState } from "react";
+import { BUY_VOTE_WINDOW, COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
+import {
+  BRIBE_COOLDOWN,
+  CARBON_FLASH_FEE,
+  CARBON_TAX_PER_SMOKE,
+  CHANCE,
+  FLASH_MAX_BORROW,
+  FLASH_RATE,
+  FLASH_RATE_GROUP,
+  GO_SALARY,
+  GROUP_BONUS,
+  HEAVY_TAX_PCT,
+  LEVY_PER_SMOKE,
+  LEVY_TURNS,
+  MAX_LEVEL,
+  MAX_ROUNDS,
+  POOL_START,
+  SKILL_SLOTS,
+  SMOKE_FACTORY,
+  SMOKE_LOCK,
+  SMOKE_PER_FLASH,
+  START_CHIPS,
+  START_SMOKE,
+  VOTE_EVERY,
+  fmt,
+} from "./rules";
+import {
+  AMM_FEE_BPS,
+  FUEL_SMOKE,
+  MAX_PLAYERS,
+  NET_ZERO_CLEAN,
+  NET_ZERO_WINDOW,
+  SLIPPAGE_BPS,
+  SMOKE_CUT,
+  TURN_TIMEOUT,
+  WIN_CHIPS,
+  WIN_RETIRED,
+} from "./useGame";
+
+const prices = TILES.filter((t) => t.kind === "property").map((t) => t.price);
+const pct = (bps: bigint) => `${Number(bps) / 100}%`;
+
+export function RulesButton() {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  return (
+    <>
+      <button className="rules-fab" onClick={() => setOpen(!open)} aria-expanded={open}>
+        📖 規則
+      </button>
+      {open && (
+        <div className="rules-overlay" onClick={() => setOpen(false)}>
+          <div className="rules-modal" role="dialog" aria-label="遊戲規則" onClick={(e) => e.stopPropagation()}>
+            <div className="rules-head">
+              <h2>📖 遊戲規則</h2>
+              <button className="secondary" onClick={() => setOpen(false)}>
+                ✕ 關閉
+              </button>
+            </div>
+            <RulesContent />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function RulesContent() {
+  return (
+    <div className="rules-body">
+      <section>
+        <h3>🏆 怎麼贏（三選一）</h3>
+        <ul>
+          <li>💰 資本家：松果達到 {fmt(WIN_CHIPS)}，隨時判定。</li>
+          <li>
+            🌱 淨零霸主：自己的回合結束時，淨零進度 ≥ {WIN_RETIRED.toString()} 片，而且最近 {NET_ZERO_WINDOW} 個自己的回合中至少{" "}
+            {NET_ZERO_CLEAN} 個回合結束時黑煙為 0（含這一回合）。
+          </li>
+          <li>⏰ {MAX_ROUNDS} 回合結束時，松果最多的人獲勝。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>🎲 回合流程</h3>
+        <ul>
+          <li>
+            開局每人 {fmt(START_CHIPS)} 松果、黑煙 {START_SMOKE.toString()}；2～{MAX_PLAYERS} 人。
+          </li>
+          <li>
+            擲骰前先結算保護區產出 → 擲骰（燃料黑煙 +{FUEL_SMOKE.toString()}，不能用碳權代替）→ 走到的格子生效 → 想做什麼就做 → 結束回合。
+          </li>
+          <li>經過起點 +{fmt(GO_SALARY)} 松果。</li>
+          <li>
+            每回合 {TURN_TIMEOUT} 秒，超時會自動換人；買地投票和賄選期間暫停倒數。
+          </li>
+          <li>
+            格子：🏭 黑煙工廠 黑煙 +{SMOKE_FACTORY.toString()}；🧾 碳稅局 繳「黑煙 × {CARBON_TAX_PER_SMOKE.toString()}」松果；❓ 機會 +
+            {fmt(CHANCE.grant)} 補助／−{fmt(CHANCE.fine)} 罰款／黑煙 +{CHANCE.leak.toString()}；🏛️ 森林議會 休息。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>🗳️ 買地投票與黑煙賄選</h3>
+        <ul>
+          <li>踩到空地要先選特化、按「申請」，其他所有玩家投票（{BUY_VOTE_WINDOW} 秒）。沒人反對（包含沒人投）就直接通過，付松果拿地。</li>
+          <li>
+            有人反對 → 進入賄選（{BUY_VOTE_WINDOW} 秒）：申請人可以開價「吸收你 N 點黑煙」，反對者收下就改投贊成，也可以拒絕。每人每{" "}
+            {BRIBE_COOLDOWN} 回合只能賄選一次。
+          </li>
+          <li>仍有人反對時多數決：贊成比反對多才通過，平手不通過。沒有黑煙的人收買不了。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>🌳 保護區特化</h3>
+        <ul>
+          <li>
+            價格 {fmt(Math.min(...prices))}～{fmt(Math.max(...prices))}。買地時選一種特化，之後不能改：🌿 生態 每次擲骰前產出「等級 × {ECO_YIELD}」片碳權；🏢
+            商業 收入「基礎價 {COMMERCE_YIELD_PCT}% × 等級」松果。
+          </li>
+          <li>
+            同色系 3 塊都是自己的、而且特化相同 → 這 3 塊產出 × {GROUP_BONUS}。
+          </li>
+          <li>升級最高 {MAX_LEVEL} 級，每次花目前價值的一半。過路費 = 基礎價 ÷ 5 × 等級，不分特化。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>🍃 碳權交易所與銷毀</h3>
+        <ul>
+          <li>
+            兩個交易所，開局價格相同：{POOLS[0].icon}
+            {POOLS[0].name}（棋盤第 0～11 格）{POOL_START[0].carbon.toString()} 片 + {fmt(POOL_START[0].chips)} 松果；{POOLS[1].icon}
+            {POOLS[1].name}（第 12～23 格）{POOL_START[1].carbon.toString()} 片 + {fmt(POOL_START[1].chips)} 松果，比較淺、價格容易被推動。
+          </li>
+          <li>
+            只能在自己所在半邊的交易所買賣，不用等自己的回合。買越多越貴、賣越多越便宜；每筆手續費 {pct(AMM_FEE_BPS)}，送出時容許{" "}
+            {pct(SLIPPAGE_BPS)} 滑點。
+          </li>
+          <li>
+            銷毀 1 片抵銷 {SMOKE_CUT.toString()} 黑煙，沒有補貼。先抵掉身上的黑煙，多出來的片數才算淨零進度（同時是議會票數）。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>⚡ 閃電貸與技能</h3>
+        <ul>
+          <li>
+            技能閃電貸：自己的回合才能用，借款上限 {fmt(FLASH_MAX_BORROW)}，利息 {FLASH_RATE.toString()}%（集齊同色系{" "}
+            {FLASH_RATE_GROUP.toString()}%），同一筆交易最多放 {SKILL_SLOTS} 個技能（集齊同色系 {SKILL_SLOTS + 1} 個），借款黑煙 +
+            {SMOKE_PER_FLASH.toString()}。最後還不出本息 → 整筆交易回滾，像沒發生過。
+          </li>
+          {SKILLS.map((s) => (
+            <li key={s.id}>
+              {s.name}：{s.desc}
+            </li>
+          ))}
+          <li>持有任何保護區時，技能產生的黑煙減半（排碳防禦護盾）。</li>
+          <li>
+            碳權閃電貸：隨時能用、被鎖定也能用，每人每回合 1 次。從一個交易所借松果，在兩個交易所之間低買高賣，買進和賣出的片數要一樣；手續費{" "}
+            {CARBON_FLASH_FEE.toString()}%，借款黑煙 +{SMOKE_PER_FLASH.toString()}。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>🔒 碳債鎖定</h3>
+        <ul>
+          <li>
+            黑煙超過 {SMOKE_LOCK.toString()} 時不能擲骰、不能發動技能閃電貸，只能買賣碳權、銷毀碳權、用碳權閃電貸，或結束回合。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>🏛️ 森林議會</h3>
+        <ul>
+          <li>
+            第 {VOTE_EVERY}、{VOTE_EVERY * 2}、{VOTE_EVERY * 3}… 回合可以提案（每回合一案），票數 = 1 + 淨零進度。所有玩家完成該輪後自動結算，贊成比反對多才執行。
+          </li>
+          <li>
+            重稅：黑煙最高的人被徵收 {HEAVY_TAX_PCT.toString()}% 松果，平分給其他人（最高的不只一人時不徵收）。
+          </li>
+          <li>
+            全面碳稅：每個人接下來 {LEVY_TURNS} 個自己的回合，回合結束時繳「黑煙 × {LEVY_PER_SMOKE.toString()}」松果。
+          </li>
+        </ul>
+      </section>
+    </div>
+  );
+}

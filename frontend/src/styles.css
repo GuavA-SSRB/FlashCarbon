@@ -96,3 +96,19 @@ input { width: 90px; }
 
 .log { max-height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
 .report li { margin-bottom: 6px; }
+
+/* 閃電貸盈虧預覽 */
+.preview { border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; line-height: 1.6; border: 1px solid var(--line); }
+.preview.ok { background: #eef8f0; border-color: #b7dfc2; }
+.preview.bad { background: #fff1f1; border-color: #f0c2c2; }
+.preview .verdict { font-weight: 600; }
+
+/* 📖 規則按鈕與視窗 */
+.rules-fab { position: fixed; right: 16px; bottom: 16px; z-index: 20; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); }
+.rules-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: 16px; }
+.rules-modal { background: var(--card); border-radius: 12px; width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 14px 18px; }
+.rules-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -14px; background: var(--card); padding: 4px 0; }
+.rules-head h2 { margin: 0; }
+.rules-body section { border-top: 1px dashed var(--line); padding-top: 4px; }
+.rules-body h3 { font-size: 15px; margin: 8px 0 2px; }
+.rules-body ul { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; line-height: 1.7; }
