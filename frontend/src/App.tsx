@@ -32,6 +32,7 @@ import {
   quoteSell,
   short,
   useGame,
+  WIN_CHIPS,
   WIN_RETIRED,
   WIN_TYPES,
   type GameView,
@@ -369,18 +370,24 @@ function Players({ game }: { game: GameView }) {
     <div className="card players">
       {game.players.map((p, i) => {
         const smoke = Number(p.smoke);
+        const cleanMet = p.cleanTurns >= NET_ZERO_CLEAN;
         return (
           <div key={p.address} className={`player ${i === game.currentIdx ? "active" : ""}`}>
             <div>
               <span className="dot" style={{ background: PLAYER_COLORS[i] }} /> <b>{playerName(game, p.address)}</b>
             </div>
-            <div>🌰 {p.chips.toString()}</div>
+            <div title="松果／資本家勝利門檻（松果達到門檻立刻獲勝）">
+              🌰 {p.chips.toLocaleString("en-US")}/{WIN_CHIPS.toLocaleString("en-US")}
+            </div>
             <div>🍃 {p.carbon.toString()}</div>
             <div title="淨零進度（銷毀碳權中超過抵銷黑煙的片數 = 治理聲譽 veCarbon）／淨零勝利門檻">
               🌱 {p.retired.toString()}/{WIN_RETIRED.toString()}
             </div>
-            <div title={`最近 ${NET_ZERO_WINDOW} 個自己的回合中，回合結束時 0 黑煙的回合數（淨零勝利要 ${NET_ZERO_CLEAN} 回合，而且結算當下 0 黑煙）`}>
-              🧼 {p.cleanTurns}/{NET_ZERO_WINDOW}
+            <div
+              className={cleanMet ? "met" : undefined}
+              title={`最近 ${NET_ZERO_WINDOW} 個自己的回合中，回合結束時 0 黑煙的回合數（目前 ${p.cleanTurns}/${NET_ZERO_WINDOW}）。淨零勝利要其中 ${NET_ZERO_CLEAN} 回合乾淨，而且結算當下 0 黑煙`}
+            >
+              🧼 {cleanMet ? `乾淨回合 ${p.cleanTurns} ✅` : `乾淨回合 ${p.cleanTurns}，還差 ${NET_ZERO_CLEAN - p.cleanTurns}`}
             </div>
             <div title="下次擲骰前的保護區產出">
               ⛏️ {p.yieldCarbon > 0n ? `🍃${p.yieldCarbon}` : ""}
@@ -564,20 +571,24 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
     { op: 1, pool: 1, amount: "2" },
   ]);
 
-  /// 一鍵填入：便宜的池子買 n 片、貴的池子賣 n 片，n 取利潤最高的（沒有賺頭就填 1 片讓你看預估），
-  /// 借款剛好夠付買入成本
+  /// 一鍵填入：便宜的池子買 n 片、貴的池子賣 n 片，n 取利潤最高的（沒有賺頭就填 1 片讓你看預估）。
+  /// 借款 = 買入成本 − 自己手上的松果，只借不夠的部分，手續費比較少；
+  /// 自己的松果就付得起時填 1（合約不接受借 0）
   function autofill() {
     const dear = 1 - cheap;
-    let best = { n: 1n, profit: -1n << 62n, cost: 0n };
+    const borrowFor = (cost: bigint) => (cost > me.chips ? cost - me.chips : 1n);
+    const feeOf = (x: bigint) => (x * 2n - 1n) / 100n + 1n;
+    let best = { n: 1n, profit: -1n << 62n, borrow: 1n };
     for (let n = 1n; n < game.pools[cheap].carbon && n <= 20n; n++) {
       const cost = quoteBuy(game.pools[cheap], n);
       const gain = quoteSell(game.pools[dear], n);
       if (cost === undefined || gain === undefined) break;
-      const profit = gain - cost - ((cost * 2n - 1n) / 100n + 1n);
-      if (profit > best.profit) best = { n, profit, cost };
+      const borrow = borrowFor(cost);
+      const profit = gain - cost - feeOf(borrow);
+      if (profit > best.profit) best = { n, profit, borrow };
     }
     setBorrowPool(cheap);
-    setBorrow(String(best.cost));
+    setBorrow(String(best.borrow));
     setSteps([
       { op: 0, pool: cheap, amount: String(best.n) },
       { op: 1, pool: dear, amount: String(best.n) },

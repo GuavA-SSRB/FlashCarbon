@@ -84,6 +84,7 @@ input { width: 90px; }
   padding: 6px; border-radius: 6px; font-size: 14px;
 }
 .players .player.active { background: #fff6d6; }
+.players .met { color: var(--accent); font-weight: 600; }
 .smoke { position: relative; height: 18px; background: #eee; border-radius: 4px; overflow: hidden; }
 .smoke .bar { position: absolute; inset: 0 auto 0 0; opacity: 0.35; }
 .smoke span { position: relative; padding-left: 4px; font-size: 12px; }
