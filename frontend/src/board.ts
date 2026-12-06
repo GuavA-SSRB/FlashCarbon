@@ -79,8 +79,13 @@ export const SPECS = [
 export const ECO_YIELD = 2;
 export const COMMERCE_YIELD_PCT = 35;
 
-export const tileValue = (t: TileMeta, level: number) =>
-  level === 0 ? t.price : t.price + (t.price / 2) * (level - 1);
+export const tileValue = (t: TileMeta, level: number) => {
+  let value = t.price;
+  for (let i = 1; i < level; i++) {
+    value += Math.floor(value / 2);
+  }
+  return value;
+};
 export const rentOf = (t: TileMeta, level: number) => (t.price / 5) * level;
 
 export const SKILLS = [

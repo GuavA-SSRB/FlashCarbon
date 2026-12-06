@@ -108,7 +108,7 @@ contract FlashCarbonTest is Test {
     // ───────────── 大廳與回合 ─────────────
 
     function test_StartState() public view {
-        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps) = core.getRoom(room);
+        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,) = core.getRoom(room);
         assertEq(host, alice);
         assertEq(uint8(st), uint8(MonopolyCore.Status.Playing));
         assertEq(round, 1);
@@ -157,7 +157,7 @@ contract FlashCarbonTest is Test {
             assertLt(g - gasleft(), 3_000_000, "gas under GAS_LIMIT");
             vm.stopPrank();
         }
-        (,,,, uint16 round,,,, address[] memory players) = core.getRoom(r);
+        (,,,, uint16 round,,,, address[] memory players,) = core.getRoom(r);
         assertEq(players.length, 6);
         assertEq(round, 2);
     }
@@ -190,6 +190,56 @@ contract FlashCarbonTest is Test {
         assertEq(levels[T1], 2);
         assertEq(uint8(specs[T1]), uint8(MonopolyCore.Spec.Commerce), "spec chosen at apply time");
         assertEq(core.getPlayer(room, alice).chips, 5_000 - 800 - 400);
+    }
+
+    /// @notice 六種基礎價都依目前價值計費，連續升級時同步累計價值。
+    function test_UpgradeCostUsesCurrentValue() public {
+        uint256[6] memory bases = [uint256(800), 1000, 1200, 1400, 1600, 1800];
+        for (uint8 tile; tile < 24; tile++) {
+            (MonopolyCore.TileKind kind, uint8 group, uint256 base) = core.tileInfo(tile);
+            if (kind != MonopolyCore.TileKind.Property) continue;
+            assertEq(base, bases[group]);
+            core.h_setTile(room, tile, alice, 1);
+            core.h_land(room, alice, tile);
+            core.h_setChips(room, alice, 10_000);
+            vm.startPrank(alice);
+            core.upgradeTile(room);
+            uint256 first = base / 2;
+            assertEq(core.getPlayer(room, alice).chips, 10_000 - first);
+            assertEq(core.tileValue(tile, 2), base + first);
+            core.upgradeTile(room);
+            uint256 second = (base + first) / 2;
+            assertEq(core.getPlayer(room, alice).chips, 10_000 - first - second);
+            assertEq(core.tileValue(tile, 3), base + first + second);
+            assertEq(core.rentOf(tile, 3), base / 5 * 3);
+            vm.expectRevert(abi.encodeWithSelector(MonopolyCore.MaxLevel.selector));
+            core.upgradeTile(room);
+            vm.stopPrank();
+        }
+    }
+
+    function test_SecondUpgradeRequiresHigherCost() public {
+        core.h_setTile(room, 23, alice, 2); // 雨林，基礎價 1800
+        core.h_land(room, alice, 23);
+        core.h_setChips(room, alice, 1_349);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.InsufficientChips.selector, 1_350, 1_349));
+        core.upgradeTile(room);
+        (, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(levels[23], 2);
+        assertEq(core.getPlayer(room, alice).chips, 1_349);
+    }
+
+    function test_VampirePaysUpdatedLevelThreeValue() public {
+        core.h_setTile(room, 23, bob, 3);
+        assertEq(core.tileValue(23, 3), 4_050);
+        vm.prank(alice);
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, 23));
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 4_860);
+        assertEq(core.getPlayer(room, alice).chips, 140);
+        (address[24] memory owners, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(owners[23], alice);
+        assertEq(levels[23], 3);
     }
 
     // ───────────── 買地投票與黑煙賄選 ─────────────
@@ -469,23 +519,75 @@ contract FlashCarbonTest is Test {
         assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
     }
 
-    function test_BuyVoteClearedWhenTurnEnds() public {
+    function test_BuyVotePausesTurnThroughBribing() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 110);
         _apply(T1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnPaused.selector));
+        core.endTurn(room);
+
+        vm.prank(bob);
+        core.voteBuy(room, false);
+        vm.prank(carol);
+        core.voteBuy(room, true);
+        uint256 id = core.getBuyVote(room).id;
+        vm.warp(start + 121);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
+
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
+
+        vm.warp(start + 152);
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Bribing);
+        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
+
+        (,,,,, uint64 resumedStart,,,, uint64 pausedAt) = core.getRoom(room);
+        assertEq(resumedStart, start + 42);
+        assertEq(pausedAt, 0);
+        vm.warp(start + 161);
         vm.prank(alice);
         core.endTurn(room);
         assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.None));
     }
 
-    function test_SkipTurnAfterTimeout() public {
+    function test_AutoResolveBuyWhenVotersAreAbsent() public {
+        _apply(T1);
+        uint256 id = core.getBuyVote(room).id;
+        vm.warp(block.timestamp + 31);
         vm.prank(bob);
-        vm.expectRevert(MonopolyCore.TimeoutNotReached.selector);
-        core.skipTurn(room);
+        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T1], alice);
+        assertEq(core.getPlayer(room, alice).chips, 4_200);
+    }
 
-        vm.warp(block.timestamp + 46);
+    function test_SkipTurnAfterTimeout() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 119);
         vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
         core.skipTurn(room);
-        (,, uint8 idx,,,,,,) = core.getRoom(room);
-        assertEq(idx, 1); // 輪到 bob
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        (,, uint8 idx,,,,,,,) = core.getRoom(room);
+        assertEq(idx, 0);
+
+        vm.warp(start + 120);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnExpired.selector));
+        core.rollDice(room);
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        vm.warp(start + 240);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        (,, idx,,,,,,,) = core.getRoom(room);
+        assertEq(idx, 1);
     }
 
     // ───────────── 閃電貸：原子性回滾 ─────────────
@@ -929,7 +1031,7 @@ contract FlashCarbonTest is Test {
     }
 
     function _winType() internal view returns (MonopolyCore.WinType wt, address winner) {
-        (,,,,,, winner, wt,) = core.getRoom(room);
+        (,,,,,, winner, wt,,) = core.getRoom(room);
     }
 
     /// @dev 先把黑煙清成 0，讓銷毀的每一片都算淨零進度
@@ -1013,7 +1115,7 @@ contract FlashCarbonTest is Test {
         _round(0);
         _round(0);
         core.h_setSmoke(room, alice, 0);
-        vm.warp(block.timestamp + 46);
+        vm.warp(block.timestamp + 120);
         vm.prank(bob);
         core.skipTurn(room); // 跳過 alice 的第 4 回合
         (MonopolyCore.WinType wt,) = _winType();
@@ -1036,6 +1138,126 @@ contract FlashCarbonTest is Test {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(GreenDAO.NotCouncilRound.selector, 1));
         dao.propose(room, GreenDAO.Bill.HeavyTax);
+    }
+
+    function _passHeavyTaxAtRoundEnd() internal {
+        core.h_setRound(room, 3);
+        core.h_setSmoke(room, carol, 100);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        vm.prank(alice);
+        dao.vote(id, true);
+        _round(30);
+    }
+
+    function test_HeavyTaxDistributionWinsAtThreshold() public {
+        core.h_setChips(room, alice, 11_500);
+        core.h_setChips(room, carol, 4_000);
+        _passHeavyTaxAtRoundEnd();
+        assertEq(core.getPlayer(room, alice).chips, 12_000);
+        assertEq(core.getPlayer(room, bob).chips, 5_500);
+        assertEq(core.getPlayer(room, carol).chips, 3_000);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, alice);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
+    function test_HeavyTaxDistributionBelowThresholdDoesNotWin() public {
+        core.h_setChips(room, alice, 11_499);
+        core.h_setChips(room, carol, 4_000);
+        _passHeavyTaxAtRoundEnd();
+        assertEq(core.getPlayer(room, alice).chips, 11_999);
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing));
+    }
+
+    function test_HeavyTaxMultipleQualifiersChooseRichest() public {
+        core.h_setChips(room, alice, 11_600);
+        core.h_setChips(room, bob, 11_900);
+        core.h_setChips(room, carol, 4_000);
+        _passHeavyTaxAtRoundEnd();
+        assertEq(core.getPlayer(room, alice).chips, 12_100);
+        assertEq(core.getPlayer(room, bob).chips, 12_400);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, bob);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
+    function test_DaoAutoExecutesAtRoundEnd() public {
+        core.h_setRound(room, 3);
+        core.h_setSmoke(room, alice, 80);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        vm.prank(alice);
+        dao.vote(id, true);
+
+        core.h_land(room, alice, 0);
+        vm.prank(alice);
+        core.endTurn(room);
+        assertEq(core.getPlayer(room, alice).chips, 5_000);
+        core.h_land(room, bob, 0);
+        vm.prank(bob);
+        core.endTurn(room);
+        // 投票後換成 bob 是黑煙王，必須向結算當下的 bob 徵稅。
+        core.h_setSmoke(room, bob, 100);
+        core.h_land(room, carol, 0);
+        vm.prank(carol);
+        core.endTurn(room);
+
+        assertEq(core.currentRound(room), 4);
+        assertEq(core.getPlayer(room, bob).chips, 3_750);
+        assertEq(core.getPlayer(room, alice).chips, 5_625);
+        vm.expectRevert(abi.encodeWithSelector(GreenDAO.AlreadyExecuted.selector));
+        dao.execute(id);
+    }
+
+    function test_DaoAutoExecutesAfterTimeout() public {
+        core.h_setRound(room, 3);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        vm.prank(alice);
+        dao.vote(id, true);
+        address[3] memory order = [alice, bob, carol];
+        for (uint256 i; i < 3; i++) {
+            vm.warp(vm.getBlockTimestamp() + 120);
+            vm.prank(order[i]);
+            core.advanceIfReady(room, 3, uint8(i), 0, MonopolyCore.BuyStatus.None);
+        }
+        assertEq(core.currentRound(room), 4);
+        assertEq(core.getPlayer(room, alice).levyTurnsLeft, 3);
+        assertEq(core.getPlayer(room, bob).levyTurnsLeft, 3);
+        assertEq(core.getPlayer(room, carol).levyTurnsLeft, 3);
+        // 全面碳稅從下一輪各玩家結束自己的回合才開始扣款。
+        assertEq(core.getPlayer(room, carol).chips, 5_000);
+        _round(60);
+        assertEq(core.getPlayer(room, alice).chips, 4_700);
+    }
+
+    function test_DaoAutoRejectsTiedOrEmptyVote() public {
+        core.h_setRound(room, 3);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        vm.prank(alice);
+        dao.vote(id, true);
+        vm.prank(bob);
+        dao.vote(id, false);
+        _round(80);
+        assertEq(core.getPlayer(room, alice).chips, 5_000);
+        vm.expectRevert(abi.encodeWithSelector(GreenDAO.AlreadyExecuted.selector));
+        dao.execute(id);
+
+        core.h_setRound(room, 6);
+        vm.prank(alice);
+        id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        _round(80);
+        assertEq(core.getPlayer(room, alice).levyTurnsLeft, 0);
+        vm.expectRevert(abi.encodeWithSelector(GreenDAO.AlreadyExecuted.selector));
+        dao.execute(id);
+    }
+
+    function test_DaoSettlementOnlyCore() public {
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(GreenDAO.NotCore.selector));
+        dao.settleRound(room, 3);
     }
 
     function test_DaoHeavyTaxPasses() public {
