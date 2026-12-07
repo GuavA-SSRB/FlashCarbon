@@ -16,6 +16,18 @@ import {
   rentOf,
   tileValue,
 } from "./board";
+import { previewFlashCombo, validTargets, type SkillSlot } from "./flashPreview";
+import { RulesButton } from "./RulesModal";
+import {
+  CARBON_FLASH_FEE,
+  FLASH_MAX_BORROW,
+  FLASH_RATE,
+  FLASH_RATE_GROUP,
+  RUG_PULL,
+  SMOKE_LOCK,
+  SMOKE_PER_FLASH,
+  fmt,
+} from "./rules";
 import {
   BUY_STATUS,
   MAX_PLAYERS,
@@ -32,6 +44,7 @@ import {
   quoteSell,
   short,
   useGame,
+  WIN_CHIPS,
   WIN_RETIRED,
   WIN_TYPES,
   type GameView,
@@ -186,6 +199,7 @@ export default function App() {
       ) : (
         <Table game={game} roomId={roomId} busy={busy} act={act} logs={logs} />
       )}
+      <RulesButton />
     </div>
   );
 }
@@ -369,18 +383,24 @@ function Players({ game }: { game: GameView }) {
     <div className="card players">
       {game.players.map((p, i) => {
         const smoke = Number(p.smoke);
+        const cleanMet = p.cleanTurns >= NET_ZERO_CLEAN;
         return (
           <div key={p.address} className={`player ${i === game.currentIdx ? "active" : ""}`}>
             <div>
               <span className="dot" style={{ background: PLAYER_COLORS[i] }} /> <b>{playerName(game, p.address)}</b>
             </div>
-            <div>🌰 {p.chips.toString()}</div>
+            <div title="松果／資本家勝利門檻（松果達到門檻立刻獲勝）">
+              🌰 {p.chips.toLocaleString("en-US")}/{WIN_CHIPS.toLocaleString("en-US")}
+            </div>
             <div>🍃 {p.carbon.toString()}</div>
             <div title="淨零進度（銷毀碳權中超過抵銷黑煙的片數 = 治理聲譽 veCarbon）／淨零勝利門檻">
               🌱 {p.retired.toString()}/{WIN_RETIRED.toString()}
             </div>
-            <div title={`最近 ${NET_ZERO_WINDOW} 個自己的回合中，回合結束時 0 黑煙的回合數（淨零勝利要 ${NET_ZERO_CLEAN} 回合，而且結算當下 0 黑煙）`}>
-              🧼 {p.cleanTurns}/{NET_ZERO_WINDOW}
+            <div
+              className={cleanMet ? "met" : undefined}
+              title={`最近 ${NET_ZERO_WINDOW} 個自己的回合中，回合結束時 0 黑煙的回合數（目前 ${p.cleanTurns}/${NET_ZERO_WINDOW}）。淨零勝利要其中 ${NET_ZERO_CLEAN} 回合乾淨，而且結算當下 0 黑煙`}
+            >
+              🧼 {cleanMet ? `乾淨回合 ${p.cleanTurns} ✅` : `乾淨回合 ${p.cleanTurns}，還差 ${NET_ZERO_CLEAN - p.cleanTurns}`}
             </div>
             <div title="下次擲骰前的保護區產出">
               ⛏️ {p.yieldCarbon > 0n ? `🍃${p.yieldCarbon}` : ""}
@@ -415,19 +435,20 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   // 每回合只能申請一次；申請後要等其他人投票，通過才會買下
   const canApply = canAct && game.rolled && here.kind === "property" && game.levels[me.position] === 0 && !game.buyVote;
   const canUpgrade = canAct && game.rolled && hereOwner === account.address && game.levels[me.position] < 3;
-  const locked = me.smoke > 100n;
+  const locked = me.smoke > SMOKE_LOCK;
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
   const n = BigInt(amount || "0");
   const myPool = poolOfTile(me.position);
   const buyQ = quoteBuy(game.pools[myPool], n);
   const sellQ = quoteSell(game.pools[myPool], n);
   const retirePreview = retireCounted(me.smoke, n);
+  const borrowN = BigInt(borrow || "0");
 
   return (
     <div className="card actions">
       <h3>{myTurn ? "👉 輪到你了" : "等待其他玩家…（仍可交易碳權、投票）"}</h3>
       {locked && (
-        <div className="toast bad">黑煙超過 100，擲骰和技能組合技被鎖定！買入碳權並銷毀、用碳權閃電貸自救，或直接結束回合。</div>
+        <div className="toast bad">黑煙超過 {SMOKE_LOCK.toString()}，擲骰和技能組合技被鎖定！買入碳權並銷毀、用碳權閃電貸自救，或直接結束回合。</div>
       )}
 
       <div className="row">
@@ -466,35 +487,70 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
         <div className="row">
           借款
           <input value={borrow} onChange={(e) => setBorrow(e.target.value.replace(/\D/g, ""))} />
-          <span className="muted">利息 5%（集齊同色系 3%），上限 30,000</span>
+          <span className="muted">
+            利息 {FLASH_RATE.toString()}%（集齊同色系 {FLASH_RATE_GROUP.toString()}%），上限 {fmt(FLASH_MAX_BORROW)}
+          </span>
         </div>
-        {slots.map((s, i) => (
-          <div className="row" key={i}>
-            <select value={s.skill} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, skill: +e.target.value } : x)))}>
-              {SKILLS.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name}
-                </option>
-              ))}
-            </select>
-            {SKILLS[s.skill].needsTarget && (
-              <select value={s.target} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, target: +e.target.value } : x)))}>
-                {TILES.filter((t) => t.kind === "property").map((t) => (
-                  <option key={t.id} value={t.id}>
-                    #{t.id} {t.name} {game.levels[t.id] ? `(${playerName(game, game.owners[t.id])} Lv${game.levels[t.id]})` : ""}
+        {slots.map((s, i) => {
+          // 這個技能槽能合法選的地（照前面技能做完之後的棋盤），排在選單最前面
+          const valid = SKILLS[s.skill].needsTarget ? validTargets(game, me.address, borrowN, slots, i, s.skill) : [];
+          const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
+          const label = (id: number) =>
+            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}`;
+          const pickSkill = (skill: number) => {
+            const v = validTargets(game, me.address, borrowN, slots, i, skill);
+            setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
+          };
+          return (
+            <div className="row" key={i}>
+              <select value={s.skill} onChange={(e) => pickSkill(+e.target.value)}>
+                {SKILLS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
                   </option>
                 ))}
               </select>
-            )}
-            <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
-              ✕
-            </button>
-          </div>
-        ))}
+              {SKILLS[s.skill].needsTarget && (
+                <select value={s.target} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, target: +e.target.value } : x)))}>
+                  {valid.length > 0 && (
+                    <optgroup label="✅ 可以選">
+                      {valid.map((id) => (
+                        <option key={id} value={id}>
+                          {label(id)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="目前不合法">
+                    {others.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {label(t.id)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              )}
+              {SKILLS[s.skill].needsTarget && valid.length === 0 && (
+                <span className="muted small">
+                  {s.skill === 0 ? "場上沒有別人的地可以搶" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
+                </span>
+              )}
+              <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+          );
+        })}
         <div className="muted small">{slots.map((s) => SKILLS[s.skill].desc).join("；")}</div>
+        <FlashComboPreview game={game} me={me} borrow={BigInt(borrow || "0")} slots={slots} />
         <div className="row">
           {slots.length < 3 && (
-            <button className="secondary" onClick={() => setSlots([...slots, { skill: 0, target: 1 }])}>
+            <button
+              className="secondary"
+              onClick={() =>
+                setSlots([...slots, { skill: 0, target: validTargets(game, me.address, borrowN, slots, slots.length, 0)[0] ?? 1 }])
+              }
+            >
               ＋ 技能槽
             </button>
           )}
@@ -548,6 +604,54 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   );
 }
 
+/// 技能閃電貸的盈虧預覽：照合約的順序模擬每個技能，算出還款後的松果和黑煙
+function FlashComboPreview({ game, me, borrow, slots }: { game: GameView; me: PlayerView; borrow: bigint; slots: SkillSlot[] }) {
+  const pv = previewFlashCombo(game, me.address, borrow, slots);
+  const pool = poolOfTile(me.position);
+  const sellAll = quoteSell(game.pools[pool], me.carbon);
+  const signed = (x: bigint) => (x >= 0n ? `+${fmt(x)}` : `−${fmt(-x)}`);
+
+  return (
+    <div className={`preview ${pv.ok ? "ok" : "bad"}`}>
+      <div>
+        <b>預估結果</b>（照合約順序模擬，送出前狀態變了會不同）
+      </div>
+      <div>
+        借款 {fmt(borrow)}
+        {pv.borrowSmoke > 0n && `，黑煙 +${pv.borrowSmoke}`}
+      </div>
+      {pv.steps.map((s, i) => (
+        <div key={i}>
+          {["①", "②", "③"][i]} {SKILLS[slots[i].skill].name} {s.rich ? `→ 首富 ${playerName(game, s.rich)}` : s.label}：松果 {signed(s.chips)}，黑煙 +{s.smoke.toString()}
+          {s.shield && "（護盾減半）"}
+        </div>
+      ))}
+      <div>
+        利息 {fmt(pv.interest)}（{pv.rate.toString()}%）→ 要還 {fmt(pv.due)}
+        {!pv.error && `；技能做完後手上 ${fmt(pv.beforeRepay)}（含借來的 ${fmt(borrow)}）`}
+      </div>
+      {pv.error ? (
+        <div className="verdict">❌ 會失敗：{pv.error}</div>
+      ) : pv.ok ? (
+        <div className="verdict">
+          ✅ 夠還：還款後松果 {fmt(me.chips)} → {fmt(pv.after)}（{signed(pv.after - me.chips)}）
+        </div>
+      ) : (
+        <div className="verdict">❌ 還差 {fmt(pv.short)} 松果，送出會整筆回滾（RepayFailed）</div>
+      )}
+      <div>
+        黑煙 {pv.smokeBefore.toString()} → {pv.smokeAfter.toString()}
+        {pv.smokeAfter > SMOKE_LOCK && `（超過 ${SMOKE_LOCK}，之後會被碳債鎖定）`}
+      </div>
+      {sellAll !== undefined && (
+        <div className="muted">
+          參考：手上 {me.carbon.toString()} 片碳權在{POOLS[pool].name}全部賣掉約 {fmt(sellAll)} 松果（要先另外賣，閃電貸裡不能賣）
+        </div>
+      )}
+    </div>
+  );
+}
+
 const poolPrice = (pool: PoolView) => (pool.carbon > 0n ? (Number(pool.chips) / Number(pool.carbon)).toFixed(1) : "-");
 
 const CARBON_OPS = ["買入", "賣出"];
@@ -564,20 +668,24 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
     { op: 1, pool: 1, amount: "2" },
   ]);
 
-  /// 一鍵填入：便宜的池子買 n 片、貴的池子賣 n 片，n 取利潤最高的（沒有賺頭就填 1 片讓你看預估），
-  /// 借款剛好夠付買入成本
+  /// 一鍵填入：便宜的池子買 n 片、貴的池子賣 n 片，n 取利潤最高的（沒有賺頭就填 1 片讓你看預估）。
+  /// 借款 = 買入成本 − 自己手上的松果，只借不夠的部分，手續費比較少；
+  /// 自己的松果就付得起時填 1（合約不接受借 0）
   function autofill() {
     const dear = 1 - cheap;
-    let best = { n: 1n, profit: -1n << 62n, cost: 0n };
+    const borrowFor = (cost: bigint) => (cost > me.chips ? cost - me.chips : 1n);
+    const feeOf = (x: bigint) => (x * 2n - 1n) / 100n + 1n;
+    let best = { n: 1n, profit: -1n << 62n, borrow: 1n };
     for (let n = 1n; n < game.pools[cheap].carbon && n <= 20n; n++) {
       const cost = quoteBuy(game.pools[cheap], n);
       const gain = quoteSell(game.pools[dear], n);
       if (cost === undefined || gain === undefined) break;
-      const profit = gain - cost - ((cost * 2n - 1n) / 100n + 1n);
-      if (profit > best.profit) best = { n, profit, cost };
+      const borrow = borrowFor(cost);
+      const profit = gain - cost - feeOf(borrow);
+      if (profit > best.profit) best = { n, profit, borrow };
     }
     setBorrowPool(cheap);
-    setBorrow(String(best.cost));
+    setBorrow(String(best.borrow));
     setSteps([
       { op: 0, pool: cheap, amount: String(best.n) },
       { op: 1, pool: dear, amount: String(best.n) },
@@ -639,7 +747,9 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
         </select>
         借
         <input value={borrow} onChange={(e) => setBorrow(e.target.value.replace(/\D/g, ""))} />
-        <span className="muted">手續費 2% 回到借款的池子；借款時黑煙 +20</span>
+        <span className="muted">
+          手續費 {CARBON_FLASH_FEE.toString()}% 回到借款的池子；借款時黑煙 +{SMOKE_PER_FLASH.toString()}
+        </span>
         <button className="secondary" onClick={autofill}>
           一鍵填入：最佳低買高賣
         </button>

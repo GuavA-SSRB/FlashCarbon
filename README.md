@@ -153,6 +153,10 @@ FlashCarbon/
 │       ├── useGame.ts         每秒輪詢鏈上狀態 + 事件轉成遊戲紀錄 + AMM 報價（與合約算法一致）
 │       ├── chain.ts           viem 連線、Burner Wallet、錯誤訊息翻譯
 │       ├── board.ts           棋盤 24 格、交易所分區、特化定義（與合約 tileInfo、poolOfTile 一致）
+│       ├── rules.ts           前端用到的其他規則數值（與合約常數、技能數值一致）
+│       ├── flashPreview.ts    技能閃電貸盈虧預覽（照合約 flashCombo / _useSkill 的順序模擬）
+│       ├── flashPreview.test.ts  預覽的 Vitest 測試（對照合約同名測試），`npm --prefix frontend test`
+│       ├── RulesModal.tsx     「📖 規則」按鈕與說明視窗
 │       └── contracts/         部署後自動產生的地址與 ABI
 ├── scripts/                   一鍵啟動（start.mjs）、公開分享（share.mjs）、兩者共用的 devenv.mjs、ABI 同步、Foundry 指令包裝
 └── AGENTS.md                  給 AI coding agent 的專案規則（CLAUDE.md 會引用它）

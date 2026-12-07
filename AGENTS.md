@@ -16,12 +16,13 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 |---|---|
 | 合約測試 | `npm run test` |
 | 前端型別檢查 | `npm --prefix frontend run typecheck` |
+| 前端測試（Vitest） | `npm --prefix frontend test` |
 | 部署並同步 ABI（需要 Anvil 在跑） | `npm run deploy` |
 | 全部啟動 | `npm start` |
 | 公開給不同網路的人玩（需要 cloudflared） | `npm run share` |
 
 - **一律透過 npm 腳本或 `node scripts/foundry.mjs forge …` 呼叫 Foundry**，不要直接打 `forge` / `anvil`：Windows 上裝了 Laravel Herd 時，PATH 裡的 `forge` 會是 Laravel Forge CLI。
-- 提交前至少跑過 `npm run test` 和 typecheck，兩者都要通過。
+- 提交前至少跑過 `npm run test`、typecheck 和 `npm --prefix frontend test`，都要通過。
 - typecheck 需要 `frontend/src/contracts/deployment.json` 存在（`chain.ts` 會 import 它）。剛 clone、還沒部署過時，會出現 `Cannot find module './contracts/deployment.json'`，這不是程式錯誤：先 `npm run chain` 再 `npm run deploy` 產生它，或直接跑一次 `npm start`。
 
 ## 自動產生的檔案
@@ -34,12 +35,13 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 改了以下任何一邊，另一邊也要一起改：
 
-1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`FUEL_SMOKE`、`SMOKE_CUT` 與 `retireCounted`、`MAX_PLAYERS`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`；`board.ts` 的 `PLAYER_COLORS` 數量要等於 `MAX_PLAYERS`）。
+1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`FUEL_SMOKE`、`SMOKE_CUT` 與 `retireCounted`、`MAX_PLAYERS`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`；`board.ts` 的 `PLAYER_COLORS` 數量要等於 `MAX_PLAYERS`；`rules.ts` 的其他常數與技能數值；`RulesModal.tsx` 的規則敘述）。
 2. **AMM 報價**：`frontend/src/useGame.ts` 的 `quoteBuy`、`quoteSell` 和手續費必須和合約的 `quoteBuy`、`quoteSell`、`AMM_FEE_BPS` 算法一致（包含捨入方向）。兩個交易所共用同一套算法；`board.ts` 的 `poolOfTile`（第 0～11 格森林、12～23 格城市）要和合約的 `poolOfTile` 一致。
 3. **棋盤**：`frontend/src/board.ts` 的格子、價格、`tileValue`、`rentOf` 必須和合約的 `tileInfo`、`tileValue`、`rentOf` 一致。
 4. **錯誤訊息**：合約新增 custom error 時，要在 `frontend/src/chain.ts` 的錯誤翻譯表補上中文訊息。
 5. **測試數量**：README 專案結構寫了測試數量，新增或刪除測試時一起更新。
 6. **企畫書差距**：README「已知限制與下一步」是對照企畫書的待辦清單，完成或新增限制時要更新。
+7. **技能閃電貸預覽**：`frontend/src/flashPreview.ts` 照 `flashCombo`、`_useSkill` 的順序模擬（每個技能前重新判斷護盾、首富用當下松果判斷）。改了技能算法、順序或檢查條件，要一起改，否則預覽會和上鏈結果不一致。`flashPreview.test.ts` 的情境對照合約的同名測試，合約測試的數字改了也要一起改。
 
 ## 合約慣例
 

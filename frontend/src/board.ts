@@ -1,4 +1,6 @@
 // 棋盤定義：和 MonopolyCore.tileInfo() 保持一致
+import { ROBIN_HOOD, RUG_PULL, VAMPIRE } from "./rules";
+
 export type TileKind = "start" | "property" | "chance" | "factory" | "council" | "carbonTax";
 
 export interface TileMeta {
@@ -89,9 +91,24 @@ export const tileValue = (t: TileMeta, level: number) => {
 export const rentOf = (t: TileMeta, level: number) => (t.price / 5) * level;
 
 export const SKILLS = [
-  { id: 0, name: "吸血鬼攻擊", desc: "付 120% 價值給屋主，強制奪地並升 1 級（黑煙 +40）", needsTarget: true },
-  { id: 1, name: "地毯式抽池 Rug Pull", desc: "拆掉自己 2 級以上的地，變現 1.5 倍基礎價（黑煙 +30）", needsTarget: true },
-  { id: 2, name: "劫富濟貧", desc: "付 300，向首富徵收 10% 平分給其他人（黑煙 +30）", needsTarget: false },
+  {
+    id: 0,
+    name: "吸血鬼攻擊",
+    desc: `付 ${VAMPIRE.payPct}% 價值給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
+    needsTarget: true,
+  },
+  {
+    id: 1,
+    name: "地毯式抽池 Rug Pull",
+    desc: `拆掉自己 ${RUG_PULL.minLevel} 級以上的地，變現 ${Number(RUG_PULL.payoutPct) / 100} 倍基礎價（黑煙 +${RUG_PULL.smoke}）`,
+    needsTarget: true,
+  },
+  {
+    id: 2,
+    name: "劫富濟貧",
+    desc: `付 ${ROBIN_HOOD.fee}，向首富徵收 ${ROBIN_HOOD.taxPct}% 平分給其他人（黑煙 +${ROBIN_HOOD.smoke}）`,
+    needsTarget: false,
+  },
 ];
 
 export const BILLS = ["對黑煙王徵收 25% 重稅", "全面碳稅：3 回合內每人回合結束時繳「黑煙 × 5」"];
