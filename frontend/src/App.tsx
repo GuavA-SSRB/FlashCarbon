@@ -16,13 +16,14 @@ import {
   rentOf,
   tileValue,
 } from "./board";
-import { previewFlashCombo, type SkillSlot } from "./flashPreview";
+import { previewFlashCombo, validTargets, type SkillSlot } from "./flashPreview";
 import { RulesButton } from "./RulesModal";
 import {
   CARBON_FLASH_FEE,
   FLASH_MAX_BORROW,
   FLASH_RATE,
   FLASH_RATE_GROUP,
+  RUG_PULL,
   SMOKE_LOCK,
   SMOKE_PER_FLASH,
   fmt,
@@ -441,6 +442,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const buyQ = quoteBuy(game.pools[myPool], n);
   const sellQ = quoteSell(game.pools[myPool], n);
   const retirePreview = retireCounted(me.smoke, n);
+  const borrowN = BigInt(borrow || "0");
 
   return (
     <div className="card actions">
@@ -489,34 +491,66 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
             利息 {FLASH_RATE.toString()}%（集齊同色系 {FLASH_RATE_GROUP.toString()}%），上限 {fmt(FLASH_MAX_BORROW)}
           </span>
         </div>
-        {slots.map((s, i) => (
-          <div className="row" key={i}>
-            <select value={s.skill} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, skill: +e.target.value } : x)))}>
-              {SKILLS.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name}
-                </option>
-              ))}
-            </select>
-            {SKILLS[s.skill].needsTarget && (
-              <select value={s.target} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, target: +e.target.value } : x)))}>
-                {TILES.filter((t) => t.kind === "property").map((t) => (
-                  <option key={t.id} value={t.id}>
-                    #{t.id} {t.name} {game.levels[t.id] ? `(${playerName(game, game.owners[t.id])} Lv${game.levels[t.id]})` : ""}
+        {slots.map((s, i) => {
+          // 這個技能槽能合法選的地（照前面技能做完之後的棋盤），排在選單最前面
+          const valid = SKILLS[s.skill].needsTarget ? validTargets(game, me.address, borrowN, slots, i, s.skill) : [];
+          const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
+          const label = (id: number) =>
+            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}`;
+          const pickSkill = (skill: number) => {
+            const v = validTargets(game, me.address, borrowN, slots, i, skill);
+            setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
+          };
+          return (
+            <div className="row" key={i}>
+              <select value={s.skill} onChange={(e) => pickSkill(+e.target.value)}>
+                {SKILLS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
                   </option>
                 ))}
               </select>
-            )}
-            <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
-              ✕
-            </button>
-          </div>
-        ))}
+              {SKILLS[s.skill].needsTarget && (
+                <select value={s.target} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, target: +e.target.value } : x)))}>
+                  {valid.length > 0 && (
+                    <optgroup label="✅ 可以選">
+                      {valid.map((id) => (
+                        <option key={id} value={id}>
+                          {label(id)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="目前不合法">
+                    {others.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {label(t.id)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              )}
+              {SKILLS[s.skill].needsTarget && valid.length === 0 && (
+                <span className="muted small">
+                  {s.skill === 0 ? "場上沒有別人的地可以搶" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
+                </span>
+              )}
+              <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+          );
+        })}
         <div className="muted small">{slots.map((s) => SKILLS[s.skill].desc).join("；")}</div>
         <FlashComboPreview game={game} me={me} borrow={BigInt(borrow || "0")} slots={slots} />
         <div className="row">
           {slots.length < 3 && (
-            <button className="secondary" onClick={() => setSlots([...slots, { skill: 0, target: 1 }])}>
+            <button
+              className="secondary"
+              onClick={() =>
+                setSlots([...slots, { skill: 0, target: validTargets(game, me.address, borrowN, slots, slots.length, 0)[0] ?? 1 }])
+              }
+            >
               ＋ 技能槽
             </button>
           )}
@@ -588,12 +622,13 @@ function FlashComboPreview({ game, me, borrow, slots }: { game: GameView; me: Pl
       </div>
       {pv.steps.map((s, i) => (
         <div key={i}>
-          {["①", "②", "③"][i]} {SKILLS[slots[i].skill].name} {s.label}：松果 {signed(s.chips)}，黑煙 +{s.smoke.toString()}
+          {["①", "②", "③"][i]} {SKILLS[slots[i].skill].name} {s.rich ? `→ 首富 ${playerName(game, s.rich)}` : s.label}：松果 {signed(s.chips)}，黑煙 +{s.smoke.toString()}
           {s.shield && "（護盾減半）"}
         </div>
       ))}
       <div>
-        利息 {fmt(pv.interest)}（{pv.rate.toString()}%）→ 要還 {fmt(pv.due)}；還款前手上 {fmt(pv.beforeRepay)}
+        利息 {fmt(pv.interest)}（{pv.rate.toString()}%）→ 要還 {fmt(pv.due)}
+        {!pv.error && `；技能做完後手上 ${fmt(pv.beforeRepay)}（含借來的 ${fmt(borrow)}）`}
       </div>
       {pv.error ? (
         <div className="verdict">❌ 會失敗：{pv.error}</div>

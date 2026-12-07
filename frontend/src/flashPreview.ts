@@ -16,8 +16,8 @@ import {
 } from "./rules";
 import type { GameView } from "./useGame";
 
-const ZERO = "0x0000000000000000000000000000000000000000";
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const ZERO = "0x0000000000000000000000000000000000000000";
+export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export interface SkillSlot {
   skill: number;
@@ -26,6 +26,7 @@ export interface SkillSlot {
 
 export interface SkillStepPreview {
   label: string;
+  rich?: string; // 劫富濟貧的對象（首富的地址），前端換成玩家名稱顯示
   chips: bigint; // 這個技能讓自己的松果變多少
   smoke: bigint; // 這個技能增加的黑煙（已套用護盾）
   shield: boolean;
@@ -44,6 +45,7 @@ export interface FlashPreview {
   ok: boolean; // 預估會成功上鏈
   smokeBefore: bigint;
   smokeAfter: bigint;
+  board: { owners: string[]; levels: number[] }; // 技能做完之後的棋盤（用來決定下一個技能能選哪些地）
 }
 
 /// 模擬 flashCombo(borrow, slots)。只讀 game，不會改到它。
@@ -80,6 +82,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
     const before = myChips();
     let skillSmoke: bigint;
     let label: string;
+    let richTarget: string | undefined;
     const t = s.target;
 
     if (s.skill === 0) {
@@ -139,11 +142,12 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       for (const p of game.players) if (!same(p.address, rich)) addChips(p.address, share);
       skillSmoke = ROBIN_HOOD.smoke;
       label = `→ 首富 ${rich.slice(0, 6)}…`;
+      richTarget = rich;
     }
 
     if (shield) skillSmoke /= 2n;
     smoke += skillSmoke;
-    steps.push({ label, chips: myChips() - before, smoke: skillSmoke, shield });
+    steps.push({ label, rich: richTarget, chips: myChips() - before, smoke: skillSmoke, shield });
   }
 
   const rate = resonance ? FLASH_RATE_GROUP : FLASH_RATE;
@@ -165,7 +169,23 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
     ok,
     smokeBefore,
     smokeAfter: smoke,
+    board: { owners, levels },
   };
+}
+
+/// 第 slotIndex 個技能槽能合法選的地：照前面技能做完之後的棋盤判斷
+/// （例如先吸血鬼搶到地升到 2 級，下一個技能就能對同一塊地 Rug Pull）
+export function validTargets(game: GameView, me: string, borrow: bigint, slots: SkillSlot[], slotIndex: number, skill: number) {
+  const { owners, levels } = previewFlashCombo(game, me, borrow, slots.slice(0, slotIndex)).board;
+  return TILES.filter((t) => t.kind === "property")
+    .filter((t) =>
+      skill === 0
+        ? !same(owners[t.id], ZERO) && !same(owners[t.id], me)
+        : skill === 1
+          ? same(owners[t.id], me) && levels[t.id] >= RUG_PULL.minLevel
+          : true,
+    )
+    .map((t) => t.id);
 }
 
 /// 和合約 _hasFullGroup 一致：某個色系 3 塊都是自己的

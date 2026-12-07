@@ -16,12 +16,13 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 |---|---|
 | 合約測試 | `npm run test` |
 | 前端型別檢查 | `npm --prefix frontend run typecheck` |
+| 前端測試（Vitest） | `npm --prefix frontend test` |
 | 部署並同步 ABI（需要 Anvil 在跑） | `npm run deploy` |
 | 全部啟動 | `npm start` |
 | 公開給不同網路的人玩（需要 cloudflared） | `npm run share` |
 
 - **一律透過 npm 腳本或 `node scripts/foundry.mjs forge …` 呼叫 Foundry**，不要直接打 `forge` / `anvil`：Windows 上裝了 Laravel Herd 時，PATH 裡的 `forge` 會是 Laravel Forge CLI。
-- 提交前至少跑過 `npm run test` 和 typecheck，兩者都要通過。
+- 提交前至少跑過 `npm run test`、typecheck 和 `npm --prefix frontend test`，都要通過。
 - typecheck 需要 `frontend/src/contracts/deployment.json` 存在（`chain.ts` 會 import 它）。剛 clone、還沒部署過時，會出現 `Cannot find module './contracts/deployment.json'`，這不是程式錯誤：先 `npm run chain` 再 `npm run deploy` 產生它，或直接跑一次 `npm start`。
 
 ## 自動產生的檔案
@@ -40,7 +41,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 4. **錯誤訊息**：合約新增 custom error 時，要在 `frontend/src/chain.ts` 的錯誤翻譯表補上中文訊息。
 5. **測試數量**：README 專案結構寫了測試數量，新增或刪除測試時一起更新。
 6. **企畫書差距**：README「已知限制與下一步」是對照企畫書的待辦清單，完成或新增限制時要更新。
-7. **技能閃電貸預覽**：`frontend/src/flashPreview.ts` 照 `flashCombo`、`_useSkill` 的順序模擬（每個技能前重新判斷護盾、首富用當下松果判斷）。改了技能算法、順序或檢查條件，要一起改，否則預覽會和上鏈結果不一致。
+7. **技能閃電貸預覽**：`frontend/src/flashPreview.ts` 照 `flashCombo`、`_useSkill` 的順序模擬（每個技能前重新判斷護盾、首富用當下松果判斷）。改了技能算法、順序或檢查條件，要一起改，否則預覽會和上鏈結果不一致。`flashPreview.test.ts` 的情境對照合約的同名測試，合約測試的數字改了也要一起改。
 
 ## 合約慣例
 
