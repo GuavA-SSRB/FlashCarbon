@@ -74,14 +74,20 @@ contract FlashCarbonTest is Test {
         carbon.setGame(address(core));
         core.setDao(address(dao));
 
-        vm.prank(alice);
-        room = core.createRoom();
+        room = _create(alice, "alice");
         vm.prank(bob);
-        core.joinRoom(room);
+        core.joinRoom(room, "bob");
         vm.prank(carol);
-        core.joinRoom(room);
+        core.joinRoom(room, "carol");
         vm.prank(alice);
         core.startGame(room);
+    }
+
+    /// 用下一個房號建房（前端會先讀 roomCount 再推導房主錢包）
+    function _create(address host, string memory nickname) internal returns (uint256 id) {
+        id = core.roomCount() + 1;
+        vm.prank(host);
+        core.createRoom(id, nickname);
     }
 
     function _actions1(MonopolyCore.Skill s, uint8 t) internal pure returns (MonopolyCore.Action[] memory a) {
@@ -133,19 +139,58 @@ contract FlashCarbonTest is Test {
         core.rollDice(room);
     }
 
+    function test_NicknamesStoredPerRoom() public {
+        assertEq(core.nicknames(room, alice), "alice");
+        assertEq(core.nicknames(room, bob), "bob");
+        // 不同房間可以用一樣的綽號
+        uint256 room2 = _create(bob, "alice");
+        assertEq(core.nicknames(room2, bob), "alice");
+    }
+
+    function test_CreateRoomMustUseNextId() public {
+        uint256 next = core.roomCount() + 1;
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BadRoom.selector));
+        core.createRoom(next + 1, "bob");
+        // 編號被別人搶先用掉後，舊的編號也不能再建
+        vm.prank(bob);
+        core.createRoom(next, "bob");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BadRoom.selector));
+        core.createRoom(next, "carol");
+    }
+
+    function test_NicknameTakenAndLength() public {
+        uint256 r = _create(bob, unicode"同名");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NicknameTaken.selector));
+        core.joinRoom(r, unicode"同名");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BadNickname.selector));
+        core.joinRoom(r, "");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BadNickname.selector));
+        core.joinRoom(r, "1234567890123456789012345"); // 25 位元組
+        vm.prank(carol);
+        core.joinRoom(r, unicode"八個中文字的綽號"); // 24 位元組剛好可以
+        // 失敗的嘗試不會佔用綽號
+        vm.prank(alice);
+        core.joinRoom(r, "carol");
+    }
+
     function test_SixPlayersThenRoomFull() public {
         address[6] memory ps =
             [makeAddr("p1"), makeAddr("p2"), makeAddr("p3"), makeAddr("p4"), makeAddr("p5"), makeAddr("p6")];
-        vm.prank(ps[0]);
-        uint256 r = core.createRoom();
+        uint256 r = _create(ps[0], "p0");
+        string[6] memory names = ["p0", "p1", "p2", "p3", "p4", "p5"];
         for (uint256 i = 1; i < 6; i++) {
             vm.prank(ps[i]);
-            core.joinRoom(r);
+            core.joinRoom(r, names[i]);
         }
         assertEq(core.MAX_PLAYERS(), 6);
         vm.prank(makeAddr("p7"));
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.RoomFull.selector));
-        core.joinRoom(r);
+        core.joinRoom(r, "p6");
 
         vm.prank(ps[0]);
         core.startGame(r);
@@ -950,10 +995,9 @@ contract FlashCarbonTest is Test {
     }
 
     function test_PoolsSeparatePerRoom() public {
-        vm.prank(bob);
-        uint256 room2 = core.createRoom();
+        uint256 room2 = _create(bob, "bob");
         vm.prank(carol);
-        core.joinRoom(room2);
+        core.joinRoom(room2, "carol");
         vm.prank(bob);
         core.startGame(room2);
 

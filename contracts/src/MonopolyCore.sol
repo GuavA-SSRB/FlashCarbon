@@ -17,6 +17,7 @@ contract MonopolyCore {
     // ───────────────────────── 遊戲參數（數值平衡都改這裡） ─────────────────────────
     uint256 public constant BOARD_SIZE = 24;
     uint256 public constant MAX_PLAYERS = 6;
+    uint256 public constant MAX_NICKNAME_BYTES = 24; // 綽號上限（UTF-8 位元組，中文約 8 個字）
     uint256 public constant MAX_ROUNDS = 20;
     uint256 public constant TURN_TIMEOUT = 120; // 秒
     uint256 public constant START_CHIPS = 5_000;
@@ -194,6 +195,8 @@ contract MonopolyCore {
 
     mapping(uint256 => Pool[2]) internal pools; // roomId => 這個房間的兩個碳權池（森林、城市）
     mapping(uint256 => mapping(address => uint16)) public carbonFlashRound; // roomId => 玩家 => 最近一次碳權閃電貸的回合
+    mapping(uint256 => mapping(address => string)) public nicknames; // roomId => 玩家 => 綽號（所有人可見）
+    mapping(uint256 => mapping(bytes32 => bool)) internal nicknameTaken; // roomId => keccak256(綽號) => 已被使用
 
     // ───────────────────────── 事件（前端用來顯示遊戲紀錄） ─────────────────────────
     event RoomCreated(uint256 indexed roomId, address indexed host);
@@ -240,6 +243,8 @@ contract MonopolyCore {
     error NotDeployer();
     error NotDao();
     error BadRoom();
+    error BadNickname(); // 綽號長度要 1～MAX_NICKNAME_BYTES 位元組
+    error NicknameTaken(); // 同一個房間的綽號不能重複
     error WrongStatus();
     error RoomFull();
     error AlreadyJoined();
@@ -317,25 +322,34 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 大廳 ─────────────────────────
-    function createRoom() external returns (uint256 roomId) {
-        roomId = ++roomCount;
+    /// @param roomId 必須等於下一個房間編號：前端用「房號 + 綽號 + 密碼」推導房主的錢包，
+    ///        所以要先知道房號；同時有人建房搶走這個編號時會 revert，前端換下一個編號重試
+    function createRoom(uint256 roomId, string calldata nickname) external {
+        if (roomId != roomCount + 1) revert BadRoom();
+        roomCount = roomId;
         Room storage r = rooms[roomId];
         r.host = msg.sender;
         r.status = Status.Lobby;
         emit RoomCreated(roomId, msg.sender);
-        _join(roomId, r);
+        _join(roomId, r, nickname);
     }
 
-    function joinRoom(uint256 roomId) external {
+    function joinRoom(uint256 roomId, string calldata nickname) external {
         Room storage r = rooms[roomId];
         if (r.status != Status.Lobby) revert WrongStatus();
-        _join(roomId, r);
+        _join(roomId, r, nickname);
     }
 
-    function _join(uint256 roomId, Room storage r) internal {
+    function _join(uint256 roomId, Room storage r, string calldata nickname) internal {
         if (r.players.length >= MAX_PLAYERS) revert RoomFull();
         PlayerState storage p = states[roomId][msg.sender];
         if (p.joined) revert AlreadyJoined();
+        uint256 len = bytes(nickname).length;
+        if (len == 0 || len > MAX_NICKNAME_BYTES) revert BadNickname();
+        bytes32 nameHash = keccak256(bytes(nickname));
+        if (nicknameTaken[roomId][nameHash]) revert NicknameTaken();
+        nicknameTaken[roomId][nameHash] = true;
+        nicknames[roomId][msg.sender] = nickname;
         p.joined = true;
         p.chips = START_CHIPS;
         p.smoke = START_SMOKE;

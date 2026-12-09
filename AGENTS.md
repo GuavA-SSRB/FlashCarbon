@@ -7,7 +7,7 @@
 FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專案。
 
 - `contracts/`：Foundry 專案（Solidity 0.8.28、OpenZeppelin 5）。`contracts/lib/` 是 git submodule，**不要修改**。
-- `frontend/`：Vite + React 19 + TypeScript + viem，用 Burner Wallet 連本機 Anvil（chainId 31337）。
+- `frontend/`：Vite + React 19 + TypeScript + viem，用「房號＋綽號＋密碼」推導的臨時錢包連本機 Anvil（chainId 31337）。
 - `scripts/`：`start.mjs`（一鍵啟動）、`share.mjs`（透過 Cloudflare tunnel 公開分享）、`devenv.mjs`（前兩者共用的子程式管理與埠號檢查）、`sync-abi.mjs`（ABI 同步）、`foundry.mjs`（Foundry 指令包裝）。
 
 ## 常用指令（都在根目錄執行）
@@ -57,7 +57,8 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 - 交易一律帶固定的 `GAS_LIMIT`（見 `chain.ts` 註解：擲骰結果會影響 gas，自動估算不準），不要改成自動估算。
 - 前端每秒輪詢鏈上狀態（`useGame.ts`），不要改成依賴 WebSocket 或事件訂閱。
-- Burner Wallet 私鑰存在 sessionStorage，每個分頁一位玩家；不要改成 localStorage，否則同一個瀏覽器的分頁會共用錢包。
+- 玩家私鑰由 `chain.ts` 的 `deriveKey`（合約地址＋房號＋綽號＋密碼）推導，存在 sessionStorage、以房號區分；不要改成 localStorage，否則同一個瀏覽器的分頁會共用錢包。沒有入座的分頁是觀戰，`myAddress()` 會是 `undefined`，讀鏈上資料時不能假設一定有玩家地址。
+- 綽號長度上限 `MAX_NICKNAME_BYTES` 前端（`chain.ts`）和合約要一致。
 - 碳權買賣（含碳權閃電貸的每一步）一律帶滑點保護：用 `useGame.ts` 的 `maxIn` / `minOut` 算上下限，不要傳 0 或無上限。
 - RPC 位址由 `location.hostname` 推出（區網其他電腦也能連），不要寫死 `localhost`。`npm run share` 用 `VITE_RPC_URL=/rpc` 打包，`chain.ts` 會把相對路徑換成完整網址。
 - 前端新增用到的 RPC 方法時，要加進 `scripts/share.mjs` 的 `READ_METHODS` 或 `WRITE_METHODS` 白名單，否則 `npm run share` 時會被擋。

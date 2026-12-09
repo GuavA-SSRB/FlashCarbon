@@ -4,12 +4,14 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  encodeAbiParameters,
   http,
+  keccak256,
   parseEther,
   type Address,
   type Hex,
 } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import deployment from "./contracts/deployment.json";
 import { carbonAbi, daoAbi, monopolyAbi } from "./contracts/abis";
@@ -34,28 +36,74 @@ export const core = { address: addresses.core, abi: monopolyAbi } as const;
 export const carbon = { address: addresses.carbon, abi: carbonAbi } as const;
 export const dao = { address: addresses.dao, abi: daoAbi } as const;
 
-// ───────── Burner Wallet：每個瀏覽器分頁一把臨時私鑰（重新整理不會掉） ─────────
-function loadKey(): Hex {
-  const k = "flashcarbon-burner";
+// ───────── 玩家錢包：由「房號 + 綽號 + 密碼」推導，換分頁或換電腦都能重新連線 ─────────
+export const MIN_PASSWORD = 3;
+export const MAX_NICKNAME_BYTES = 24; // 和合約的 MAX_NICKNAME_BYTES 一致（UTF-8 位元組）
+
+/// 同樣的房號、綽號、密碼永遠算出同一把私鑰；房號不同就是不同錢包，所以每個房間各自一個帳號。
+/// 混入合約地址，重新部署後舊房號不會撞到舊錢包。
+export function deriveKey(roomId: bigint, nickname: string, password: string): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: "address" }, { type: "uint256" }, { type: "string" }, { type: "string" }],
+      [addresses.core, roomId, nickname, password],
+    ),
+  );
+}
+
+export const accountOf = (key: Hex) => privateKeyToAccount(key);
+
+// 私鑰存在 sessionStorage（每個分頁各自一份，重新整理不會掉），以房號區分
+const seatKey = (roomId: bigint) => `flashcarbon-seat-${addresses.core}-${roomId}`;
+
+/// 這個分頁目前在哪個房間當玩家；沒有就是觀戰
+let seat: PrivateKeyAccount | null = null;
+
+export function myAddress(): Address | undefined {
+  return seat?.address;
+}
+
+/// 進入房間時呼叫：讀回這個分頁之前在這個房間的身分
+export function restoreSeat(roomId: bigint | null) {
+  seat = null;
+  if (roomId === null) return;
   try {
-    const saved = sessionStorage.getItem(k);
-    if (saved) return saved as Hex;
-    const fresh = generatePrivateKey();
-    sessionStorage.setItem(k, fresh);
-    return fresh;
+    const key = sessionStorage.getItem(seatKey(roomId));
+    if (key) seat = privateKeyToAccount(key as Hex);
   } catch {
-    return generatePrivateKey();
+    /* 無法使用 sessionStorage 時就只能觀戰 */
   }
 }
 
-export const account = privateKeyToAccount(loadKey());
-export const walletClient = createWalletClient({ account, chain: foundry, transport });
+export function takeSeat(roomId: bigint, key: Hex) {
+  seat = privateKeyToAccount(key);
+  try {
+    sessionStorage.setItem(seatKey(roomId), key);
+  } catch {
+    /* 存不了的話重新整理後要再輸入一次 */
+  }
+}
 
-/// 本機 Anvil 的「水龍頭」：直接把臨時錢包的 ETH 餘額設成 10 ETH 當手續費
-export async function ensureGas() {
-  const bal = await publicClient.getBalance({ address: account.address });
+/// 登出或遊戲結束時呼叫：只刪掉這個分頁保存的私鑰，鏈上的帳號與紀錄不受影響
+export function leaveSeat(roomId: bigint) {
+  seat = null;
+  try {
+    sessionStorage.removeItem(seatKey(roomId));
+  } catch {
+    /* 本來就沒存 */
+  }
+}
+
+/// 檢查連得到本機鏈 (Anvil)
+export async function checkChain() {
+  await publicClient.getBlockNumber();
+}
+
+/// 本機 Anvil 的「水龍頭」：直接把錢包的 ETH 餘額設成 10 ETH 當手續費
+export async function ensureGas(address: Address) {
+  const bal = await publicClient.getBalance({ address });
   if (bal < parseEther("1")) {
-    await testClient.setBalance({ address: account.address, value: parseEther("10") });
+    await testClient.setBalance({ address, value: parseEther("10") });
   }
 }
 
@@ -65,8 +113,15 @@ export async function ensureGas() {
 export const GAS_LIMIT = 3_000_000n;
 
 /// 先模擬（拿到清楚的錯誤訊息），再送出交易並等待上鏈
-export async function send(request: Parameters<typeof publicClient.simulateContract>[0]) {
-  const { request: req, result } = await publicClient.simulateContract({ ...request, account } as never);
+/// signer 預設是這個分頁目前的玩家；加入房間時還沒入座，要直接傳入推導出的錢包
+export async function send(
+  request: Parameters<typeof publicClient.simulateContract>[0],
+  signer: PrivateKeyAccount | null = seat,
+) {
+  if (!signer) throw new Error("你在觀戰中，請先用綽號和密碼加入或重新連線");
+  await ensureGas(signer.address);
+  const { request: req, result } = await publicClient.simulateContract({ ...request, account: signer } as never);
+  const walletClient = createWalletClient({ account: signer, chain: foundry, transport });
   const hash = await walletClient.writeContract({ ...(req as object), gas: GAS_LIMIT } as never);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("交易失敗");
@@ -84,7 +139,7 @@ export function explainError(e: unknown): { name: string; text: string } {
     }
     return { name: "Error", text: e.shortMessage };
   }
-  return { name: "Error", text: String(e) };
+  return { name: "Error", text: e instanceof Error ? e.message : String(e) };
 }
 
 const ERROR_TEXT: Record<string, (a: string[]) => string> = {
@@ -134,4 +189,7 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   NotEnoughPlayers: () => "至少要 2 位玩家",
   WrongStatus: () => "遊戲狀態不對（可能還沒開始或已結束）",
   NotJoined: () => "你不在這個房間",
+  BadRoom: () => "房號剛被別人用走了，請再按一次建立",
+  BadNickname: () => "綽號要 1～24 個位元組（中文約 8 個字）",
+  NicknameTaken: () => "這個房間已經有人用這個綽號了（如果是你自己，就是密碼打錯了）",
 };
