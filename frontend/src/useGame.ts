@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
-import { account, addresses, carbon, core, dao, publicClient } from "./chain";
+import { addresses, carbon, core, dao, myAddress, publicClient } from "./chain";
 import { BILLS, BUY_VOTE_WINDOW, POOLS, SKILLS, SPECS, TILES } from "./board";
 
 export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
@@ -29,6 +29,7 @@ export function retireCounted(smoke: bigint, amount: bigint): { offset: bigint; 
 
 export interface PlayerView {
   address: Address;
+  nickname: string;
   position: number;
   die1: number;
   die2: number;
@@ -143,7 +144,7 @@ async function readProposal(roomId: bigint, round: number): Promise<ProposalView
   if (id === 0n) return undefined;
   const [p, iVoted] = await Promise.all([
     publicClient.readContract({ ...dao, functionName: "proposals", args: [id] }),
-    publicClient.readContract({ ...dao, functionName: "hasVoted", args: [id, account.address] }),
+    publicClient.readContract({ ...dao, functionName: "hasVoted", args: [id, myAddress() ?? ZERO] }),
   ]);
   const [, bill, pRound, , yes, no, executed] = p;
   return { id, bill: Number(bill), round: Number(pRound), yes, no, executed, iVoted };
@@ -188,22 +189,24 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     publicClient.readContract({ ...core, functionName: "getBoard", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 0] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 1] }),
-    publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, account.address] }),
+    publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, myAddress() ?? ZERO] }),
   ]);
   const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs, turnPausedAt, upgraded] = room;
 
   const players = await Promise.all(
     addrs.map(async (a): Promise<PlayerView> => {
-      const [s, c, ready, y] = await Promise.all([
+      const [s, c, ready, y, nickname] = await Promise.all([
         publicClient.readContract({ ...core, functionName: "getPlayer", args: [roomId, a] }),
         publicClient.readContract({ ...carbon, functionName: "balanceOf", args: [a] }),
         publicClient.readContract({ ...core, functionName: "netZeroReady", args: [roomId, a] }),
         publicClient.readContract({ ...core, functionName: "yieldOf", args: [roomId, a] }),
+        publicClient.readContract({ ...core, functionName: "nicknames", args: [roomId, a] }),
       ]);
       let cleanTurns = 0;
       for (let i = 0; i < NET_ZERO_WINDOW; i++) if ((s.cleanHistory >> i) & 1) cleanTurns++;
       return {
         address: a,
+        nickname,
         position: s.position,
         die1: s.lastDie1,
         die2: s.lastDie2,
@@ -323,9 +326,9 @@ export function short(a: string) {
 
 export function playerName(g: GameView | null, a: string) {
   if (!g) return short(a);
-  const i = g.players.findIndex((p) => p.address.toLowerCase() === a.toLowerCase());
-  const me = a.toLowerCase() === account.address.toLowerCase() ? "（你）" : "";
-  return i >= 0 ? `P${i + 1}${me}` : short(a);
+  const p = g.players.find((x) => x.address.toLowerCase() === a.toLowerCase());
+  const me = a.toLowerCase() === myAddress()?.toLowerCase() ? "（你）" : "";
+  return p ? `${p.nickname}${me}` : short(a);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

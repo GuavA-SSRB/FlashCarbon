@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { decodeEventLog } from "viem";
-import { account, core, dao, ensureGas, explainError, GAS_LIMIT, publicClient, send, walletClient } from "./chain";
+import type { Address } from "viem";
+import {
+  accountOf,
+  checkChain,
+  core,
+  dao,
+  deriveKey,
+  explainError,
+  leaveSeat,
+  MAX_NICKNAME_BYTES,
+  MIN_PASSWORD,
+  myAddress,
+  publicClient,
+  restoreSeat,
+  send,
+  takeSeat,
+} from "./chain";
 import {
   BILLS,
   BUY_VOTE_WINDOW,
@@ -51,7 +66,6 @@ import {
   type PlayerView,
   type PoolView,
 } from "./useGame";
-import { monopolyAbi } from "./contracts/abis";
 
 function readHashRoom(): bigint | null {
   const m = location.hash.match(/room=(\d+)/);
@@ -69,8 +83,15 @@ function readRollbacks(room: bigint) {
   }
 }
 
+/// 切換房間時讀回這個分頁在該房間的身分（沒有就是觀戰）
+function seatFor(roomId: bigint | null): Address | undefined {
+  restoreSeat(roomId);
+  return myAddress();
+}
+
 export default function App() {
   const [roomId, setRoomId] = useState<bigint | null>(readHashRoom());
+  const [me, setMe] = useState<Address | undefined>(() => seatFor(readHashRoom()));
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -80,7 +101,7 @@ export default function App() {
 
   useEffect(() => {
     if (!ready || busy || sending.current || roomId === null || game?.status !== "Playing") return;
-    if (!game.players.some((p) => p.address === account.address)) return;
+    if (!me || !game.players.some((p) => p.address === me)) return;
 
     const vote = game.buyVote;
     if (game.turnPausedAt) {
@@ -106,13 +127,22 @@ export default function App() {
         sending.current = false;
         setBusy(false);
       });
-  }, [ready, busy, roomId, game]);
+  }, [ready, busy, roomId, game, me]);
+
+  // 遊戲結束後刪掉這個分頁保存的私鑰（鏈上帳號與戰績不受影響），之後只能觀戰
+  useEffect(() => {
+    if (roomId !== null && me && game?.status === "Finished") signOut(roomId);
+  }, [roomId, me, game?.status]);
 
   useEffect(() => {
-    ensureGas()
+    checkChain()
       .then(() => setReady(true))
       .catch((e) => setToast({ ok: false, text: `連不到本機鏈 (Anvil)：${e.message}` }));
-    const onHash = () => setRoomId(readHashRoom());
+    const onHash = () => {
+      const id = readHashRoom();
+      setRoomId(id);
+      setMe(seatFor(id));
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -147,33 +177,74 @@ export default function App() {
     location.hash = id === null ? "" : `room=${id}`;
   }
 
-  async function createRoom() {
+  function sitAt(id: bigint, key: `0x${string}`) {
+    takeSeat(id, key);
+    setMe(myAddress());
+  }
+
+  function signOut(id: bigint) {
+    leaveSeat(id);
+    setMe(undefined);
+  }
+
+  /// 房主的錢包要用房號推導，所以先讀出下一個房號；被別人搶先建房（BadRoom）就換下一號重試
+  async function createRoom(nickname: string, password: string) {
     await act("建立房間", async () => {
-      const hash = await walletClient.writeContract({ ...core, functionName: "createRoom", gas: GAS_LIMIT });
-      const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      for (const log of receipt.logs) {
+      for (let attempt = 0; ; attempt++) {
+        const id = (await publicClient.readContract({ ...core, functionName: "roomCount" })) + 1n;
+        const key = deriveKey(id, nickname, password);
         try {
-          const ev = decodeEventLog({ abi: monopolyAbi, ...log });
-          if (ev.eventName === "RoomCreated") goRoom(ev.args.roomId);
-        } catch {
-          /* 不是這個合約的事件 */
+          await send({ ...core, functionName: "createRoom", args: [id, nickname] }, accountOf(key));
+        } catch (e) {
+          if (explainError(e).name === "BadRoom" && attempt < 3) continue;
+          throw e;
         }
+        sitAt(id, key);
+        goRoom(id);
+        return;
       }
     });
   }
+
+  /// 同一組綽號密碼算出的錢包已經在房裡就是重新連線，否則在等待中的房間加入
+  async function sitDown(id: bigint, game: GameView, nickname: string, password: string) {
+    const key = deriveKey(id, nickname, password);
+    const seated = game.players.some((p) => p.address === accountOf(key).address);
+    await act(seated ? "重新連線" : "加入房間", async () => {
+      if (!seated) {
+        if (game.status !== "Lobby") {
+          const known = game.players.some((p) => p.nickname === nickname);
+          throw new Error(known ? "密碼不對" : "遊戲已經開始，這個房間沒有這個綽號");
+        }
+        await send({ ...core, functionName: "joinRoom", args: [id, nickname] }, accountOf(key));
+      }
+      sitAt(id, key);
+    });
+  }
+
+  const myNickname = game?.players.find((p) => p.address === me)?.nickname;
 
   return (
     <div className="app">
       <header>
         <h1>🌲 FlashCarbon 碳權博弈大富翁</h1>
         <div className="me">
-          你的臨時錢包：<code>{short(account.address)}</code>
           {roomId !== null && (
             <>
-              {" "}
-              · 房間 #{roomId.toString()}{" "}
+              房間 #{roomId.toString()} ·{" "}
+              {me ? (
+                <>
+                  你是 <b>{myNickname ?? short(me)}</b>{" "}
+                  <button className="link" onClick={() => signOut(roomId)}>
+                    登出
+                  </button>
+                </>
+              ) : (
+                "觀戰中"
+              )}{" "}
+              ·{" "}
               <button className="link" onClick={() => goRoom(null)}>
-                離開
+                回大廳
               </button>
             </>
           )}
@@ -186,18 +257,29 @@ export default function App() {
       {!ready ? (
         <p className="center">連線到本機鏈中…請確認已執行 <code>npm run chain</code> 和 <code>npm run deploy</code></p>
       ) : roomId === null ? (
-        <Lobby busy={busy} onCreate={createRoom} onJoin={(id) => act("加入房間", async () => {
-          await send({ ...core, functionName: "joinRoom", args: [id] });
-          goRoom(id);
-        })} onWatch={goRoom} />
+        <Lobby busy={busy} onCreate={createRoom} onEnter={goRoom} />
       ) : !game ? (
         <p className="center">讀取房間中…</p>
       ) : game.status === "None" ? (
         <p className="center">房間不存在。<button onClick={() => goRoom(null)}>回大廳</button></p>
-      ) : game.status === "Lobby" ? (
-        <WaitingRoom game={game} roomId={roomId} busy={busy} act={act} />
       ) : (
-        <Table game={game} roomId={roomId} busy={busy} act={act} logs={logs} />
+        <>
+          {!me && game.status !== "Finished" && (
+            <div className="card">
+              <SeatForm
+                title={game.status === "Lobby" ? "加入這個房間" : "我是這局的玩家：重新連線"}
+                submitLabel={game.status === "Lobby" ? "加入 / 重新連線" : "重新連線"}
+                busy={busy}
+                onSubmit={(n, p) => sitDown(roomId, game, n, p)}
+              />
+            </div>
+          )}
+          {game.status === "Lobby" ? (
+            <WaitingRoom game={game} roomId={roomId} busy={busy} act={act} />
+          ) : (
+            <Table game={game} roomId={roomId} busy={busy} act={act} logs={logs} />
+          )}
+        </>
       )}
       <RulesButton />
     </div>
@@ -206,36 +288,65 @@ export default function App() {
 
 type Act = (label: string, fn: () => Promise<unknown>) => Promise<void>;
 
-function Lobby(props: {
-  busy: boolean;
-  onCreate: () => void;
-  onJoin: (id: bigint) => void;
-  onWatch: (id: bigint) => void;
-}) {
+function Lobby(props: { busy: boolean; onCreate: (nickname: string, password: string) => void; onEnter: (id: bigint) => void }) {
   const [id, setId] = useState("");
   return (
     <div className="card lobby">
       <h2>大廳</h2>
-      <p>每個瀏覽器分頁都是一位玩家（各自有一把臨時錢包）。開 2～{MAX_PLAYERS} 個分頁就能在同一台電腦測試多人。</p>
-      <button disabled={props.busy} onClick={props.onCreate}>
-        ＋ 建立新房間
-      </button>
+      <p>
+        用「綽號＋密碼」當玩家：同一組綽號密碼在任何分頁、任何電腦都能回到原本的座位，每個房間各自一個帳號。開 2～
+        {MAX_PLAYERS} 個分頁、用不同綽號，就能在同一台電腦測試多人。
+      </p>
+      <SeatForm title="建立新房間（你是房主）" submitLabel="＋ 建立新房間" busy={props.busy} onSubmit={props.onCreate} />
+      <h3>進入房間</h3>
       <div className="row">
         <input placeholder="房間編號" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} />
-        <button disabled={props.busy || !id} onClick={() => props.onJoin(BigInt(id))}>
-          加入
+        <button disabled={!id} onClick={() => props.onEnter(BigInt(id))}>
+          進入
         </button>
-        <button className="secondary" disabled={!id} onClick={() => props.onWatch(BigInt(id))}>
-          觀戰 / 回到房間
-        </button>
+        <span className="muted small">進入後可以直接觀戰，要加入或重新連線再輸入綽號密碼</span>
       </div>
     </div>
   );
 }
 
+function SeatForm(props: { title: string; submitLabel: string; busy: boolean; onSubmit: (nickname: string, password: string) => void }) {
+  const [nickname, setNickname] = useState("");
+  const [password, setPassword] = useState("");
+  const name = nickname.trim();
+  const bytes = new TextEncoder().encode(name).length;
+  const valid = bytes > 0 && bytes <= MAX_NICKNAME_BYTES && password.length >= MIN_PASSWORD;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) props.onSubmit(name, password);
+      }}
+    >
+      <h3>{props.title}</h3>
+      <div className="row">
+        <input placeholder="綽號（所有人看得到）" value={nickname} onChange={(e) => setNickname(e.target.value)} />
+        <input
+          type="password"
+          placeholder={`密碼（至少 ${MIN_PASSWORD} 碼）`}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <button type="submit" disabled={props.busy || !valid}>
+          {props.submitLabel}
+        </button>
+      </div>
+      <p className="muted small">
+        {bytes > MAX_NICKNAME_BYTES
+          ? "綽號太長了（中文最多約 8 個字）"
+          : "臨時密碼只用來回到這個座位，別人知道就能冒充你，不要用真正的密碼。忘了就只能觀戰。"}
+      </p>
+    </form>
+  );
+}
+
 function WaitingRoom({ game, roomId, busy, act }: { game: GameView; roomId: bigint; busy: boolean; act: Act }) {
-  const joined = game.players.some((p) => p.address === account.address);
-  const isHost = game.host === account.address;
+  const isHost = game.host === myAddress();
   return (
     <div className="card lobby">
       <h2>房間 #{roomId.toString()} · 等待玩家</h2>
@@ -250,11 +361,6 @@ function WaitingRoom({ game, roomId, busy, act }: { game: GameView; roomId: bigi
           </li>
         ))}
       </ul>
-      {!joined && (
-        <button disabled={busy} onClick={() => act("加入房間", () => send({ ...core, functionName: "joinRoom", args: [roomId] }))}>
-          加入這個房間
-        </button>
-      )}
       {isHost && (
         <button
           disabled={busy || game.players.length < 2}
@@ -420,8 +526,8 @@ function Players({ game }: { game: GameView }) {
 }
 
 function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; busy: boolean; act: Act }) {
-  const me = game.players.find((p) => p.address === account.address);
-  const myTurn = game.players[game.currentIdx]?.address === account.address;
+  const me = game.players.find((p) => p.address === myAddress());
+  const myTurn = game.players[game.currentIdx]?.address === myAddress();
   const [amount, setAmount] = useState("1");
   const [borrow, setBorrow] = useState("5000");
   const [slots, setSlots] = useState<{ skill: number; target: number }[]>([{ skill: 0, target: 1 }]);
@@ -439,7 +545,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const turnKey = `${game.round}:${game.currentIdx}`;
   const upgradedThisTurn = game.upgraded || upgradeSentTurn === turnKey;
   const canUpgrade =
-    canAct && game.rolled && !upgradedThisTurn && hereOwner === account.address && game.levels[me.position] < 3;
+    canAct && game.rolled && !upgradedThisTurn && hereOwner === myAddress() && game.levels[me.position] < 3;
   const locked = me.smoke > SMOKE_LOCK;
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
   const n = BigInt(amount || "0");
@@ -827,7 +933,7 @@ function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: big
   const v = game.buyVote!;
   const [offers, setOffers] = useState<Record<string, string>>({});
   const applicant = game.players[game.currentIdx];
-  const iAmApplicant = applicant?.address === account.address;
+  const iAmApplicant = applicant?.address === myAddress();
   const t = TILES[v.tile];
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
 
@@ -843,7 +949,7 @@ function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: big
   const left = Math.max(0, BUY_VOTE_WINDOW - elapsed);
   const timeUp = elapsed > BUY_VOTE_WINDOW;
   const allVoted = v.voters.every((x) => x.ballot !== "None");
-  const mine = v.voters.find((x) => x.address === account.address);
+  const mine = v.voters.find((x) => x.address === myAddress());
   const smokeOf = (a: string) => game.players.find((p) => p.address === a)?.smoke ?? 0n;
   const ballotText = { None: "還沒投", Yes: "👍 贊成", No: "👎 反對" } as const;
   const bribing = v.status === "Bribing";
@@ -936,7 +1042,7 @@ function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: big
 }
 
 function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; busy: boolean; act: Act }) {
-  const me = game.players.find((p) => p.address === account.address)!;
+  const me = game.players.find((p) => p.address === myAddress())!;
   const power = 1n + me.retired;
   const d = (fn: string, args: unknown[]) => () => send({ ...dao, functionName: fn as never, args: args as never });
   const isCouncil = game.round % 3 === 0;

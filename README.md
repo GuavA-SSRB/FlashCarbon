@@ -10,7 +10,7 @@
 |---|---|
 | 合約 | Solidity 0.8.28、Foundry（forge / anvil）、OpenZeppelin 5 |
 | 前端 | Vite + React 19 + TypeScript、viem |
-| 錢包 | Burner Wallet：每個瀏覽器分頁自動產生一把臨時私鑰，Anvil 自動補 ETH |
+| 錢包 | 綽號＋密碼登入：用「房號＋綽號＋密碼」推導臨時私鑰，換分頁、換電腦都能重新連線；Anvil 自動補 ETH |
 
 ## 第一次使用
 
@@ -75,7 +75,14 @@ npm run dev
 
 > **clone 之後一定要先 deploy**：`frontend/src/contracts/deployment.json`（合約地址）已經加入 `.gitignore`，由部署產生，不會跟著 Git 下載。用 `npm start` 會自動部署；分開執行時，沒部署過就跑 `npm run dev`，前端會因為找不到 `deployment.json` 而打不開。
 
-在同一台電腦開 2～6 個瀏覽器分頁，每個分頁就是一位玩家。
+在同一台電腦開 2～6 個瀏覽器分頁，每個分頁用不同綽號就是一位玩家。
+
+- **建立或加入房間時輸入綽號和密碼**（密碼至少 3 碼）。綽號存在鏈上，所有人看得到；同一個房間綽號不能重複。
+- **重新整理不用重新輸入**：私鑰存在分頁的 sessionStorage。
+- **關掉分頁、換電腦**：進入房間後，用同一組綽號和密碼按「重新連線」，就能回到原本的座位。
+- **每個房間各自一個帳號**：私鑰由房號推導，同一組綽號密碼在不同房間是不同的錢包。遊戲結束時會刪掉分頁保存的私鑰（鏈上的帳號與戰績不受影響）。
+- **只輸入房號就是觀戰**，不需要登入。
+- 密碼只是臨時的，知道房號和綽號的人可以猜密碼冒充你，不要用真正的密碼；忘記密碼就只能觀戰。
 同一個 Wi-Fi 的其他電腦可以打開 `http://<主機的 IP>:5173`，前端會自動連到主機的 Anvil（Windows 防火牆可能要允許 5173 和 8545 埠）。
 
 > `npm start` 會讓 8545 和 5173 對整個區網開放。在學校、咖啡廳這類公共 Wi-Fi 上，同一個網路的陌生人也連得到，玩完記得關掉。
@@ -134,7 +141,7 @@ npm run test
 - **部署後切換分支，Git 說 `abis.ts` 或 `deployment.json` 會被覆蓋**
   `npm run deploy` 會重新產生 `frontend/src/contracts/abis.ts`（有版本控制）和 `deployment.json`（已被忽略，但舊分支可能還在追蹤它）。切分支前先 `git restore frontend/src/contracts/abis.ts`，並刪掉 `frontend/src/contracts/deployment.json`，切過去之後再重新 `npm run deploy`。
 - **Chrome「複製分頁」開出來的玩家跟原本是同一個人**
-  臨時錢包的私鑰存在分頁的 sessionStorage，複製分頁會連 sessionStorage 一起複製，所以兩個分頁共用同一個錢包。要新增玩家請開新分頁，再貼上網址。
+  私鑰存在分頁的 sessionStorage，複製分頁會連 sessionStorage 一起複製，所以兩個分頁是同一位玩家。要新增玩家請開新分頁、貼上網址，用另一個綽號加入；或在其中一個分頁按「登出」。
 
 ## 專案結構
 
@@ -145,13 +152,13 @@ FlashCarbon/
 │   │   ├── MonopolyCore.sol   大總管樹精：房間、回合、擲骰與燃料黑煙、保護區特化、買地投票與賄選、閃電貸、技能、森林／城市兩個碳權交易所（AMM）、跨池碳權閃電貸、勝利判定
 │   │   ├── CarbonToken.sol    碳權葉片 cTON（ERC-20，decimals = 0）
 │   │   └── GreenDAO.sol       森林議會：提案、聲譽加權投票、執行法案
-│   ├── test/FlashCarbon.t.sol 83 個單元測試（含閃電貸回滾、兩個 AMM 的定價與滑點、跨池套利、特化產出、淨零判定、全面碳稅、買地投票與賄選、6 人局）
+│   ├── test/FlashCarbon.t.sol 86 個單元測試（含閃電貸回滾、兩個 AMM 的定價與滑點、跨池套利、特化產出、淨零判定、全面碳稅、買地投票與賄選、6 人局）
 │   └── script/Deploy.s.sol    部署腳本
 ├── frontend/                  Vite + React 前端
 │   └── src/
 │       ├── App.tsx            大廳、棋盤、操作面板、議會、賽後報告卡
 │       ├── useGame.ts         每秒輪詢鏈上狀態 + 事件轉成遊戲紀錄 + AMM 報價（與合約算法一致）
-│       ├── chain.ts           viem 連線、Burner Wallet、錯誤訊息翻譯
+│       ├── chain.ts           viem 連線、綽號密碼推導錢包、錯誤訊息翻譯
 │       ├── board.ts           棋盤 24 格、交易所分區、特化定義（與合約 tileInfo、poolOfTile 一致）
 │       ├── rules.ts           前端用到的其他規則數值（與合約常數、技能數值一致）
 │       ├── flashPreview.ts    技能閃電貸盈虧預覽（照合約 flashCombo / _useSkill 的順序模擬）
@@ -214,6 +221,9 @@ FlashCarbon/
 - [ ] 全面碳稅（法案 1）的數值沒有模擬過，模擬也沒有涵蓋賄選、技能和議會，需要真人試玩驗證
 - [ ] 沒有破產機制：付不出過路費時只會付光手上的錢
 - [ ] 「原子性回滾次數」只統計在玩家自己的瀏覽器（localStorage），因為 revert 的交易不會留下鏈上狀態
+- [x] 綽號＋密碼登入：私鑰由房號、綽號、密碼推導，可以斷線重連，每個房間各自一個帳號
+- [ ] 臨時密碼最少只要 3 碼，知道房號和綽號就能暴力猜出私鑰；只適合課堂的本機鏈，公開部署前要改用真正的錢包
+- [ ] 還沒有在線偵測：玩家離線時其他人看不出來；房間也還不能主動結束
 - [ ] 前端交易一律給固定 gas 上限 3,000,000（擲骰結果會影響 gas，自動估算會不準）；部署到公開測試網前要重新評估
 - [ ] 合約目前集中在 MonopolyCore；企畫書的 FlashVault / ComboTemplates / CarbonAMM 可以之後再拆
 - [ ] v3 數值（燃料黑煙 10、商業收入 35%、淨零 40 片、資本家 12,000）來自每組 4,000 局的電腦模擬：4 人局生態、生態商人、資本家三種策略勝率各約三成，約 10 回合結束；3 人局生態路線偏強（約六成），還需要真人多玩幾局再微調常數

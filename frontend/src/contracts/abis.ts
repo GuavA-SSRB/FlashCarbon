@@ -287,6 +287,19 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_NICKNAME_BYTES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_PLAYERS",
     "inputs": [],
     "outputs": [
@@ -753,14 +766,19 @@ export const monopolyAbi = [
   {
     "type": "function",
     "name": "createRoom",
-    "inputs": [],
-    "outputs": [
+    "inputs": [
       {
         "name": "roomId",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "nickname",
+        "type": "string",
+        "internalType": "string"
       }
     ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -1152,6 +1170,11 @@ export const monopolyAbi = [
         "name": "roomId",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "nickname",
+        "type": "string",
+        "internalType": "string"
       }
     ],
     "outputs": [],
@@ -1177,6 +1200,30 @@ export const monopolyAbi = [
         "name": "",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nicknames",
+    "inputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string",
+        "internalType": "string"
       }
     ],
     "stateMutability": "view"
@@ -2494,6 +2541,11 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
+    "name": "BadNickname",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "BadPool",
     "inputs": []
   },
@@ -2583,6 +2635,11 @@ export const monopolyAbi = [
   {
     "type": "error",
     "name": "MustRollFirst",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NicknameTaken",
     "inputs": []
   },
   {
