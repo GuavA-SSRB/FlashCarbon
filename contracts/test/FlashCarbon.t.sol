@@ -14,6 +14,7 @@ contract TestCore is MonopolyCore {
     function h_land(uint256 roomId, address who, uint8 tile) external {
         states[roomId][who].position = tile;
         rooms[roomId].rolled = true;
+        rooms[roomId].upgraded = false; // 模擬新的一次停留
     }
 
     function h_setTile(uint256 roomId, uint8 tile, address owner, uint8 level) external {
@@ -108,7 +109,7 @@ contract FlashCarbonTest is Test {
     // ───────────── 大廳與回合 ─────────────
 
     function test_StartState() public view {
-        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,) = core.getRoom(room);
+        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,,) = core.getRoom(room);
         assertEq(host, alice);
         assertEq(uint8(st), uint8(MonopolyCore.Status.Playing));
         assertEq(round, 1);
@@ -157,7 +158,7 @@ contract FlashCarbonTest is Test {
             assertLt(g - gasleft(), 3_000_000, "gas under GAS_LIMIT");
             vm.stopPrank();
         }
-        (,,,, uint16 round,,,, address[] memory players,) = core.getRoom(r);
+        (,,,, uint16 round,,,, address[] memory players,,) = core.getRoom(r);
         assertEq(players.length, 6);
         assertEq(round, 2);
     }
@@ -207,11 +208,17 @@ contract FlashCarbonTest is Test {
             uint256 first = base / 2;
             assertEq(core.getPlayer(room, alice).chips, 10_000 - first);
             assertEq(core.tileValue(tile, 2), base + first);
+            vm.stopPrank();
+            core.h_land(room, alice, tile); // 每次停留最多升一級，模擬再次停在這格
+            vm.startPrank(alice);
             core.upgradeTile(room);
             uint256 second = (base + first) / 2;
             assertEq(core.getPlayer(room, alice).chips, 10_000 - first - second);
             assertEq(core.tileValue(tile, 3), base + first + second);
             assertEq(core.rentOf(tile, 3), base / 5 * 3);
+            vm.stopPrank();
+            core.h_land(room, alice, tile);
+            vm.startPrank(alice);
             vm.expectRevert(abi.encodeWithSelector(MonopolyCore.MaxLevel.selector));
             core.upgradeTile(room);
             vm.stopPrank();
@@ -228,6 +235,35 @@ contract FlashCarbonTest is Test {
         (, uint8[24] memory levels,) = core.getBoard(room);
         assertEq(levels[23], 2);
         assertEq(core.getPlayer(room, alice).chips, 1_349);
+    }
+
+    /// @notice 每回合最多升一級：同回合第二次升級 revert，下一回合再停在這格可以再升。
+    function test_UpgradeOncePerTurn() public {
+        core.h_setTile(room, T1, alice, 1);
+        core.h_land(room, alice, T1);
+        vm.startPrank(alice);
+        core.upgradeTile(room);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.AlreadyUpgraded.selector));
+        core.upgradeTile(room);
+        (,,,,,,,,,, bool upgraded) = core.getRoom(room);
+        assertTrue(upgraded);
+        core.endTurn(room);
+        vm.stopPrank();
+        (,,,,,,,,,, upgraded) = core.getRoom(room);
+        assertFalse(upgraded, "reset when the turn ends");
+
+        core.h_land(room, bob, 0);
+        vm.prank(bob);
+        core.endTurn(room);
+        core.h_land(room, carol, 0);
+        vm.prank(carol);
+        core.endTurn(room);
+
+        core.h_land(room, alice, T1);
+        vm.prank(alice);
+        core.upgradeTile(room);
+        (, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(levels[T1], 3);
     }
 
     function test_VampirePaysUpdatedLevelThreeValue() public {
@@ -546,7 +582,7 @@ contract FlashCarbonTest is Test {
         core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Bribing);
         assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
 
-        (,,,,, uint64 resumedStart,,,, uint64 pausedAt) = core.getRoom(room);
+        (,,,,, uint64 resumedStart,,,, uint64 pausedAt,) = core.getRoom(room);
         assertEq(resumedStart, start + 42);
         assertEq(pausedAt, 0);
         vm.warp(start + 161);
@@ -574,7 +610,7 @@ contract FlashCarbonTest is Test {
         core.skipTurn(room);
         vm.prank(bob);
         core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
-        (,, uint8 idx,,,,,,,) = core.getRoom(room);
+        (,, uint8 idx,,,,,,,,) = core.getRoom(room);
         assertEq(idx, 0);
 
         vm.warp(start + 120);
@@ -586,7 +622,7 @@ contract FlashCarbonTest is Test {
         vm.warp(start + 240);
         vm.prank(carol);
         core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
-        (,, idx,,,,,,,) = core.getRoom(room);
+        (,, idx,,,,,,,,) = core.getRoom(room);
         assertEq(idx, 1);
     }
 
@@ -1031,7 +1067,7 @@ contract FlashCarbonTest is Test {
     }
 
     function _winType() internal view returns (MonopolyCore.WinType wt, address winner) {
-        (,,,,,, winner, wt,,) = core.getRoom(room);
+        (,,,,,, winner, wt,,,) = core.getRoom(room);
     }
 
     /// @dev 先把黑煙清成 0，讓銷毀的每一片都算淨零進度

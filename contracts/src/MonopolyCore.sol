@@ -165,6 +165,7 @@ contract MonopolyCore {
         Status status;
         uint8 currentIdx;
         bool rolled;
+        bool upgraded; // 這回合已經升級過（每次停留最多升一級）
         uint16 round;
         uint64 turnStartedAt;
         uint64 turnPausedAt;
@@ -252,6 +253,7 @@ contract MonopolyCore {
     error NotForSale();
     error NotOwner();
     error MaxLevel();
+    error AlreadyUpgraded();
     error InsufficientChips(uint256 need, uint256 have);
     error TimeoutNotReached();
     error TooManyActions(uint256 max);
@@ -543,17 +545,19 @@ contract MonopolyCore {
         if (block.timestamp > v.startedAt + BUY_VOTE_WINDOW) revert BuyVoteEnded();
     }
 
-    /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）
+    /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）。每回合最多升一級。
     function upgradeTile(uint256 roomId) external onlyCurrent(roomId) activeTurn(roomId) {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
+        if (r.upgraded) revert AlreadyUpgraded();
         uint8 tile = p.position;
         if (r.owners[tile] != msg.sender) revert NotOwner();
         if (r.levels[tile] >= 3) revert MaxLevel();
         uint256 cost = tileValue(tile, r.levels[tile]) / 2;
         _spend(p, cost);
         r.levels[tile] += 1;
+        r.upgraded = true;
         emit TileUpgraded(roomId, msg.sender, tile, r.levels[tile]);
     }
 
@@ -901,6 +905,7 @@ contract MonopolyCore {
         _settleTurnEnd(roomId, r, r.players[r.currentIdx]);
         if (r.status != Status.Playing) return; // 淨零勝利
         r.rolled = false;
+        r.upgraded = false;
         delete buyVotes[roomId]; // 清除已結算的買地申請
         r.turnStartedAt = uint64(block.timestamp);
         uint8 next = r.currentIdx + 1;
@@ -1085,7 +1090,8 @@ contract MonopolyCore {
             address winner,
             WinType winType,
             address[] memory players,
-            uint64 turnPausedAt
+            uint64 turnPausedAt,
+            bool upgraded
         )
     {
         Room storage r = rooms[roomId];
@@ -1099,7 +1105,8 @@ contract MonopolyCore {
             r.winner,
             r.winType,
             r.players,
-            r.turnPausedAt
+            r.turnPausedAt,
+            r.upgraded
         );
     }
 
