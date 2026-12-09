@@ -1111,6 +1111,11 @@ export const monopolyAbi = [
         "name": "turnPausedAt",
         "type": "uint64",
         "internalType": "uint64"
+      },
+      {
+        "name": "upgraded",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -2470,6 +2475,11 @@ export const monopolyAbi = [
   {
     "type": "error",
     "name": "AlreadyRolled",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AlreadyUpgraded",
     "inputs": []
   },
   {

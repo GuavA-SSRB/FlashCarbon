@@ -426,6 +426,8 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const [borrow, setBorrow] = useState("5000");
   const [slots, setSlots] = useState<{ skill: number; target: number }[]>([{ skill: 0, target: 1 }]);
   const [spec, setSpec] = useState(0);
+  // 升級送出後到下次輪詢更新前，鏈上的 upgraded 還是舊的，先在前端記住這回合已升級
+  const [upgradeSentTurn, setUpgradeSentTurn] = useState<string | null>(null);
   const canAct = myTurn && !game.turnPausedAt && game.chainTime < game.turnStartedAt + TURN_TIMEOUT;
 
   if (!me) return <div className="card">你在觀戰中（不是這個房間的玩家）。</div>;
@@ -434,7 +436,10 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const hereOwner = game.owners[me.position];
   // 每回合只能申請一次；申請後要等其他人投票，通過才會買下
   const canApply = canAct && game.rolled && here.kind === "property" && game.levels[me.position] === 0 && !game.buyVote;
-  const canUpgrade = canAct && game.rolled && hereOwner === account.address && game.levels[me.position] < 3;
+  const turnKey = `${game.round}:${game.currentIdx}`;
+  const upgradedThisTurn = game.upgraded || upgradeSentTurn === turnKey;
+  const canUpgrade =
+    canAct && game.rolled && !upgradedThisTurn && hereOwner === account.address && game.levels[me.position] < 3;
   const locked = me.smoke > SMOKE_LOCK;
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
   const n = BigInt(amount || "0");
@@ -469,10 +474,20 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
           🏗️ 申請買下「{here.name}」{here.kind === "property" ? ` $${here.price}` : ""}（需投票）
         </button>
         {here.kind === "property" && (
-          <button disabled={busy || !canUpgrade} onClick={() => act("升級", c("upgradeTile", [roomId]))}>
+          <button
+            disabled={busy || !canUpgrade}
+            onClick={() =>
+              act("升級", async () => {
+                await c("upgradeTile", [roomId])();
+                setUpgradeSentTurn(turnKey);
+              })
+            }
+          >
             {game.levels[me.position] >= 3
               ? "已達最高等級"
-              : `升級 $${Math.floor(tileValue(here, game.levels[me.position]) / 2)}`}
+              : upgradedThisTurn
+                ? "本回合已升級"
+                : `升級 $${Math.floor(tileValue(here, game.levels[me.position]) / 2)}`}
           </button>
         )}
         <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>

@@ -132,7 +132,7 @@ function RulesContent() {
           <li>
             同色系 3 塊都是自己的、而且特化相同 → 這 3 塊產出 × {GROUP_BONUS}。
           </li>
-          <li>升級最高 {MAX_LEVEL} 級，每次花目前價值的一半。過路費 = 基礎價 ÷ 5 × 等級，不分特化。</li>
+          <li>升級最高 {MAX_LEVEL} 級，每回合最多升一級，每次花目前價值的一半。過路費 = 基礎價 ÷ 5 × 等級，不分特化。</li>
         </ul>
       </section>
 

@@ -82,6 +82,7 @@ export interface GameView {
   status: (typeof STATUS)[number];
   currentIdx: number;
   rolled: boolean;
+  upgraded: boolean; // 這回合已經升級過
   round: number;
   turnStartedAt: number;
   turnPausedAt: number;
@@ -189,7 +190,7 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 1] }),
     publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, account.address] }),
   ]);
-  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs, turnPausedAt] = room;
+  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs, turnPausedAt, upgraded] = room;
 
   const players = await Promise.all(
     addrs.map(async (a): Promise<PlayerView> => {
@@ -232,6 +233,7 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     status: STATUS[status],
     currentIdx,
     rolled,
+    upgraded,
     round: r,
     turnStartedAt: Number(turnStartedAt),
     turnPausedAt: Number(turnPausedAt),

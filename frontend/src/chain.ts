@@ -96,6 +96,7 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   NotForSale: () => "這格不能買（不是空地）",
   NotOwner: () => "這不是你的地",
   MaxLevel: () => "已經是最高等級",
+  AlreadyUpgraded: () => "這回合已經升級過，每回合最多升一級",
   InsufficientChips: (a) => `松果不足：需要 ${a[0]}，只有 ${a[1]}`,
   TimeoutNotReached: () => "回合還沒滿 2 分鐘",
   TurnPaused: () => "購地流程進行中，回合倒數已暫停",
