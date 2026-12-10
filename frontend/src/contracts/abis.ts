@@ -40,32 +40,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "BRIBE_COOLDOWN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "BUY_VOTE_WINDOW",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "CARBON_FLASH_FEE",
     "inputs": [],
     "outputs": [
@@ -287,6 +261,19 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_BUYBACKS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_NICKNAME_BYTES",
     "inputs": [],
     "outputs": [
@@ -430,6 +417,19 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "TAKEOVER_PCT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "TURN_TIMEOUT",
     "inputs": [],
     "outputs": [
@@ -469,24 +469,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "acceptBribe",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "minSmoke",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "advanceIfReady",
     "inputs": [
       {
@@ -503,43 +485,9 @@ export const monopolyAbi = [
         "name": "currentIdx",
         "type": "uint8",
         "internalType": "uint8"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "stage",
-        "type": "uint8",
-        "internalType": "enum MonopolyCore.BuyStatus"
       }
     ],
     "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "applyBuy",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "spec",
-        "type": "uint8",
-        "internalType": "enum MonopolyCore.Spec"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
     "stateMutability": "nonpayable"
   },
   {
@@ -570,54 +518,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "ballots",
-    "inputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint8",
-        "internalType": "enum MonopolyCore.Ballot"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "bribeOffer",
-    "inputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "buyCarbon",
     "inputs": [
       {
@@ -641,20 +541,7 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "buyVoteCount",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "canBribe",
+    "name": "buyTile",
     "inputs": [
       {
         "name": "roomId",
@@ -662,19 +549,13 @@ export const monopolyAbi = [
         "internalType": "uint256"
       },
       {
-        "name": "who",
-        "type": "address",
-        "internalType": "address"
+        "name": "spec",
+        "type": "uint8",
+        "internalType": "enum MonopolyCore.Spec"
       }
     ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -905,7 +786,7 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "getBuyVote",
+    "name": "getLand",
     "inputs": [
       {
         "name": "roomId",
@@ -915,46 +796,19 @@ export const monopolyAbi = [
     ],
     "outputs": [
       {
-        "name": "",
-        "type": "tuple",
-        "internalType": "struct MonopolyCore.BuyVote",
-        "components": [
-          {
-            "name": "id",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "tile",
-            "type": "uint8",
-            "internalType": "uint8"
-          },
-          {
-            "name": "spec",
-            "type": "uint8",
-            "internalType": "enum MonopolyCore.Spec"
-          },
-          {
-            "name": "status",
-            "type": "uint8",
-            "internalType": "enum MonopolyCore.BuyStatus"
-          },
-          {
-            "name": "startedAt",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "yes",
-            "type": "uint8",
-            "internalType": "uint8"
-          },
-          {
-            "name": "no",
-            "type": "uint8",
-            "internalType": "uint8"
-          }
-        ]
+        "name": "prices",
+        "type": "uint256[24]",
+        "internalType": "uint256[24]"
+      },
+      {
+        "name": "firstOwners",
+        "type": "address[24]",
+        "internalType": "address[24]"
+      },
+      {
+        "name": "buybacks",
+        "type": "uint8[24]",
+        "internalType": "uint8[24]"
       }
     ],
     "stateMutability": "view"
@@ -1014,11 +868,6 @@ export const monopolyAbi = [
             "name": "retired",
             "type": "uint256",
             "internalType": "uint256"
-          },
-          {
-            "name": "lastBribeRound",
-            "type": "uint16",
-            "internalType": "uint16"
           },
           {
             "name": "cleanHistory",
@@ -1126,11 +975,6 @@ export const monopolyAbi = [
         "internalType": "address[]"
       },
       {
-        "name": "turnPausedAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
         "name": "upgraded",
         "type": "bool",
         "internalType": "bool"
@@ -1182,6 +1026,30 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "landPrice",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "tile",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "netZeroReady",
     "inputs": [
       {
@@ -1227,29 +1095,6 @@ export const monopolyAbi = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "offerBribe",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "voter",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "smoke",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1349,28 +1194,15 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "rejectBribe",
+    "name": "rentOf",
     "inputs": [
       {
         "name": "roomId",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "rentOf",
-    "inputs": [
-      {
-        "name": "tile",
-        "type": "uint8",
-        "internalType": "uint8"
       },
       {
-        "name": "level",
+        "name": "tile",
         "type": "uint8",
         "internalType": "uint8"
       }
@@ -1382,7 +1214,7 @@ export const monopolyAbi = [
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "pure"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -1407,19 +1239,6 @@ export const monopolyAbi = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "resolveBuy",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1548,6 +1367,19 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "takeoverTile",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "tileInfo",
     "inputs": [
       {
@@ -1580,24 +1412,24 @@ export const monopolyAbi = [
     "name": "tileValue",
     "inputs": [
       {
-        "name": "tile",
-        "type": "uint8",
-        "internalType": "uint8"
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
-        "name": "level",
+        "name": "tile",
         "type": "uint8",
         "internalType": "uint8"
       }
     ],
     "outputs": [
       {
-        "name": "",
+        "name": "value",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "pure"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -1607,24 +1439,6 @@ export const monopolyAbi = [
         "name": "roomId",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "voteBuy",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "support",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "outputs": [],
@@ -1686,253 +1500,6 @@ export const monopolyAbi = [
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BribeAccepted",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voter",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "applicant",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
-      },
-      {
-        "name": "smoke",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BribeOffered",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voter",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "applicant",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
-      },
-      {
-        "name": "smoke",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BribeRejected",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voter",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "applicant",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BribeStageOpened",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "yes",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "no",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BuyApplied",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "applicant",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "tile",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "price",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "spec",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "enum MonopolyCore.Spec"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BuyResolved",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "passed",
-        "type": "bool",
-        "indexed": false,
-        "internalType": "bool"
-      },
-      {
-        "name": "yes",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "no",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BuyVoted",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voteId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "voter",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "support",
-        "type": "bool",
-        "indexed": false,
-        "internalType": "bool"
       }
     ],
     "anonymous": false
@@ -2455,6 +2022,49 @@ export const monopolyAbi = [
   },
   {
     "type": "event",
+    "name": "TileTakenOver",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "buyer",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "seller",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "tile",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      },
+      {
+        "name": "price",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "buyback",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "TileUpgraded",
     "inputs": [
       {
@@ -2480,6 +2090,12 @@ export const monopolyAbi = [
         "type": "uint8",
         "indexed": false,
         "internalType": "uint8"
+      },
+      {
+        "name": "cost",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -2511,11 +2127,6 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
-    "name": "AlreadyApplied",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "AlreadyJoined",
     "inputs": []
   },
@@ -2527,16 +2138,6 @@ export const monopolyAbi = [
   {
     "type": "error",
     "name": "AlreadyUpgraded",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AlreadyVoted",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "ApplicantCannotVote",
     "inputs": []
   },
   {
@@ -2566,23 +2167,7 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
-    "name": "BribeTooLarge",
-    "inputs": [
-      {
-        "name": "max",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "BuyVoteEnded",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "BuyVoteOpen",
+    "name": "BuybackLimit",
     "inputs": []
   },
   {
@@ -2644,16 +2229,6 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
-    "name": "NoBribe",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "NoBuyVote",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "NotDao",
     "inputs": []
   },
@@ -2684,12 +2259,12 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
-    "name": "NotObjector",
+    "name": "NotOwner",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NotOwner",
+    "name": "NotTakeoverable",
     "inputs": []
   },
   {
@@ -2769,16 +2344,6 @@ export const monopolyAbi = [
   {
     "type": "error",
     "name": "TurnExpired",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "TurnPaused",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "WrongBuyStage",
     "inputs": []
   },
   {

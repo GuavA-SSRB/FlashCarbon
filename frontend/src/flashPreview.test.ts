@@ -1,6 +1,7 @@
 // 技能閃電貸預覽的測試：情境和數字對照 contracts/test/FlashCarbon.t.sol 的同名測試。
 // 合約測試的結果改了（例如改了技能數值），這裡的預期也要一起改。
 import { describe, expect, it } from "vitest";
+import { TILES } from "./board";
 import { previewFlashCombo, validTargets, ZERO, type SkillSlot } from "./flashPreview";
 import { START_CHIPS, START_SMOKE } from "./rules";
 import type { GameView } from "./useGame";
@@ -20,20 +21,38 @@ const RUG_PULL = 1;
 const ROBIN_HOOD = 2;
 
 /// 和合約測試的 setUp 一樣：alice、bob、carol 三人，開局松果與黑煙，可以再用 h_ 風格的參數覆寫
-function game(opts: { chips?: Record<string, bigint>; smoke?: Record<string, bigint>; tiles?: [number, string, number][] } = {}) {
+function game(
+  opts: {
+    chips?: Record<string, bigint>;
+    smoke?: Record<string, bigint>;
+    tiles?: [number, string, number][];
+    prices?: Record<number, number>;
+    firstOwners?: Record<number, string>;
+    buybacks?: Record<number, number>;
+  } = {},
+) {
   const owners: string[] = Array(24).fill(ZERO);
   const levels: number[] = Array(24).fill(0);
+  const prices: number[] = Array(24).fill(0);
+  const firstOwners: string[] = Array(24).fill(ZERO);
+  const buybacks: number[] = Array(24).fill(0);
+  // 和合約測試的 h_setTile 一樣：有地主時地價是基礎價，可以再用 opts.prices 覆寫（模擬易手過的地）
   for (const [t, owner, level] of opts.tiles ?? []) {
     owners[t] = owner;
     levels[t] = level;
+    prices[t] = TILES[t].price;
+    firstOwners[t] = owner;
   }
+  for (const [t, price] of Object.entries(opts.prices ?? {})) prices[Number(t)] = price;
+  for (const [t, who] of Object.entries(opts.firstOwners ?? {})) firstOwners[Number(t)] = who;
+  for (const [t, n] of Object.entries(opts.buybacks ?? {})) buybacks[Number(t)] = n;
   const players = [alice, bob, carol].map((address) => ({
     address,
     chips: opts.chips?.[address] ?? START_CHIPS,
     smoke: opts.smoke?.[address] ?? START_SMOKE,
   }));
-  // 預覽只用到 players 的 address / chips / smoke，以及 owners、levels
-  return { players, owners, levels } as unknown as GameView;
+  // 預覽只用到 players 的 address / chips / smoke，以及 owners、levels、prices、firstOwners、buybacks
+  return { players, owners, levels, prices, firstOwners, buybacks } as unknown as GameView;
 }
 
 const act = (skill: number, target = 0): SkillSlot => ({ skill, target });
@@ -72,6 +91,20 @@ describe("previewFlashCombo：對照合約測試", () => {
     expect(pv.after).toBe(0n);
     expect(pv.board.owners[T5]).toBe(alice);
     expect(pv.board.owners[T1]).toBe(ZERO);
+  });
+
+  it("test_VampirePaysValueWithUpgrades：付含升級的目前價值 × 120%，地價本身漲 120%", () => {
+    const pv = previewFlashCombo(game({ tiles: [[23, bob, 3]] }), alice, 0n, [act(VAMPIRE, 23)]);
+    expect(pv.ok).toBe(true);
+    expect(pv.after).toBe(5_000n - 4_860n);
+    expect(pv.board.levels[23]).toBe(3);
+    expect(pv.board.prices[23]).toBe(2_160);
+  });
+
+  it("易手過的地：吸血鬼付漲過的地價 × 120%", () => {
+    const pv = previewFlashCombo(game({ tiles: [[T5, bob, 1]], prices: { [T5]: 1_440 } }), alice, 0n, [act(VAMPIRE, T5)]);
+    expect(pv.after).toBe(5_000n - 1_728n);
+    expect(pv.board.prices[T5]).toBe(1_728);
   });
 
   it("test_RugPullRequiresLevel2：拆 1 級地不合法", () => {
@@ -131,6 +164,32 @@ describe("validTargets：技能槽能選哪些地", () => {
     const g = game({ tiles: [[T5, bob, 1], [T1, alice, 2], [T2, alice, 1]] });
     expect(validTargets(g, alice, 0n, [act(VAMPIRE)], 0, VAMPIRE)).toEqual([T5]);
     expect(validTargets(g, alice, 0n, [act(RUG_PULL)], 0, RUG_PULL)).toEqual([T1]);
+  });
+
+  it("test_VampireBlockedByBuybackLimit：買回滿 2 次的地不能選，硬選會被預覽擋下", () => {
+    const g = game({ tiles: [[T5, bob, 1], [T4, carol, 1]], buybacks: { [T5]: 2 } });
+    expect(validTargets(g, alice, 0n, [act(VAMPIRE)], 0, VAMPIRE)).toEqual([T4]);
+    const pv = previewFlashCombo(g, alice, 0n, [act(VAMPIRE, T5)]);
+    expect(pv.ok).toBe(false);
+    expect(pv.error).toMatch(/鎖定/);
+  });
+
+  it("test_VampireBuybackCounts：原地主用吸血鬼搶回算 1 次，第 2 次後下一格就不能再搶", () => {
+    // T5 原地主是 alice、已經買回 1 次，現在在 bob 手上
+    const g = game({ tiles: [[T5, bob, 1]], firstOwners: { [T5]: alice }, buybacks: { [T5]: 1 } });
+    const pv = previewFlashCombo(g, alice, 0n, [act(VAMPIRE, T5)]);
+    expect(pv.ok).toBe(true);
+    expect(pv.board.buybacks[T5]).toBe(2);
+    // 別人用吸血鬼搶不算次數
+    const other = previewFlashCombo(game({ tiles: [[T5, bob, 1]] }), alice, 0n, [act(VAMPIRE, T5)]);
+    expect(other.board.buybacks[T5]).toBe(0);
+  });
+
+  it("Rug Pull 之後原地主與買回次數重設", () => {
+    const g = game({ tiles: [[T1, alice, 2]], firstOwners: { [T1]: bob }, buybacks: { [T1]: 1 } });
+    const pv = previewFlashCombo(g, alice, 0n, [act(RUG_PULL, T1)]);
+    expect(pv.board.firstOwners[T1]).toBe(ZERO);
+    expect(pv.board.buybacks[T1]).toBe(0);
   });
 
   it("照前面技能做完的棋盤判斷：先吸血鬼搶到 T5（升到 2 級），下一格就能 Rug Pull T5", () => {

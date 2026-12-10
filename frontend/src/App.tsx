@@ -18,7 +18,6 @@ import {
 } from "./chain";
 import {
   BILLS,
-  BUY_VOTE_WINDOW,
   COMMERCE_YIELD_PCT,
   ECO_YIELD,
   GROUPS,
@@ -27,8 +26,10 @@ import {
   SKILLS,
   SPECS,
   TILES,
+  landPrice,
   poolOfTile,
   rentOf,
+  takeoverPrice,
   tileValue,
 } from "./board";
 import { previewFlashCombo, validTargets, type SkillSlot } from "./flashPreview";
@@ -38,13 +39,13 @@ import {
   FLASH_MAX_BORROW,
   FLASH_RATE,
   FLASH_RATE_GROUP,
+  MAX_BUYBACKS,
   RUG_PULL,
   SMOKE_LOCK,
   SMOKE_PER_FLASH,
   fmt,
 } from "./rules";
 import {
-  BUY_STATUS,
   MAX_PLAYERS,
   TURN_TIMEOUT,
   maxIn,
@@ -103,25 +104,14 @@ export default function App() {
     if (!ready || busy || sending.current || roomId === null || game?.status !== "Playing") return;
     if (!me || !game.players.some((p) => p.address === me)) return;
 
-    const vote = game.buyVote;
-    if (game.turnPausedAt) {
-      if (!vote) return;
-      const expired = game.chainTime > vote.startedAt + BUY_VOTE_WINDOW;
-      const allVoted = vote.status === "Voting" && vote.yes + vote.no === game.players.length - 1;
-      const noObjectors = vote.status === "Bribing" && vote.no === 0;
-      if (!expired && !allVoted && !noObjectors) return;
-    } else if (game.chainTime < game.turnStartedAt + TURN_TIMEOUT) {
-      return;
-    }
+    if (game.chainTime < game.turnStartedAt + TURN_TIMEOUT) return;
 
-    const stage = BUY_STATUS.indexOf(vote?.status ?? "None");
-    const voteId = vote?.id ?? 0n;
-    const key = [roomId, game.round, game.currentIdx, voteId, stage].join(":");
+    const key = [roomId, game.round, game.currentIdx].join(":");
     if (lastAutoAttempt.current?.key === key && Date.now() - lastAutoAttempt.current.at < 3000) return;
     lastAutoAttempt.current = { key, at: Date.now() };
     sending.current = true;
     setBusy(true);
-    send({ ...core, functionName: "advanceIfReady", args: [roomId, game.round, game.currentIdx, voteId, stage] })
+    send({ ...core, functionName: "advanceIfReady", args: [roomId, game.round, game.currentIdx] })
       .catch(() => { /* 暫時連線失敗時，後續輪詢會重試。 */ })
       .finally(() => {
         sending.current = false;
@@ -395,8 +385,7 @@ function Table(props: { game: GameView; roomId: bigint; busy: boolean; act: Act;
 
 function Board({ game, selected, onSelect }: { game: GameView; selected: number | null; onSelect: (t: number) => void }) {
   const cur = game.players[game.currentIdx];
-  const paused = game.turnPausedAt !== 0;
-  const left = Math.max(0, game.turnStartedAt + TURN_TIMEOUT - (game.turnPausedAt || game.chainTime));
+  const left = Math.max(0, game.turnStartedAt + TURN_TIMEOUT - game.chainTime);
 
   return (
     <div className="board">
@@ -404,6 +393,7 @@ function Board({ game, selected, onSelect }: { game: GameView; selected: number 
         const owner = game.owners[t.id];
         const ownerIdx = game.players.findIndex((p) => p.address === owner);
         const level = game.levels[t.id];
+        const price = landPrice(t, game.prices[t.id]);
         return (
           <div
             key={t.id}
@@ -412,7 +402,7 @@ function Board({ game, selected, onSelect }: { game: GameView; selected: number 
             onClick={() => onSelect(t.id)}
             title={
               t.kind === "property"
-                ? `基礎價 ${t.price}｜目前價值 ${tileValue(t, level)}｜過路費 ${rentOf(t, level)}｜${POOLS[poolOfTile(t.id)].name}`
+                ? `基礎價 ${t.price}｜地價 ${price}｜目前價值 ${tileValue(price, level)}｜過路費 ${rentOf(price, level)}｜${POOLS[poolOfTile(t.id)].name}`
                 : `${t.name}｜${POOLS[poolOfTile(t.id)].name}`
             }
           >
@@ -451,8 +441,8 @@ function Board({ game, selected, onSelect }: { game: GameView; selected: number 
             <div className="dice">
               🎲 {cur.die1 || "-"} + {cur.die2 || "-"}
             </div>
-            <div className={!paused && left < 10 ? "timer warn" : "timer"}>
-              {paused ? `⏸ 暫停（剩 ${left} 秒）` : left > 0 ? `⏱ ${left} 秒` : "⏱ 時間到，等待結算"}
+            <div className={left < 10 ? "timer warn" : "timer"}>
+              {left > 0 ? `⏱ ${left} 秒` : "⏱ 時間到，等待結算"}
             </div>
           </>
         )}
@@ -468,6 +458,7 @@ function TileDetail({ game, tile }: { game: GameView; tile: number }) {
   const level = game.levels[tile];
   const owner = game.owners[tile];
   const has = level > 0;
+  const price = landPrice(t, game.prices[tile]);
   const spec = SPECS[game.specs[tile]];
   const out =
     game.specs[tile] === 0 ? `${ECO_YIELD * level} 片碳權` : `${((t.price * COMMERCE_YIELD_PCT) / 100) * level} 松果`;
@@ -477,8 +468,13 @@ function TileDetail({ game, tile }: { game: GameView; tile: number }) {
       <br />
       地主：{has ? playerName(game, owner) : "無"}｜等級 {level}
       {has && `｜${spec.icon}${spec.name}`}
+      {has && `｜原地主 ${playerName(game, game.firstOwners[tile])}（買回 ${game.buybacks[tile]}/${MAX_BUYBACKS}）`}
       <br />
-      價值 {tileValue(t, level)}｜過路費 {rentOf(t, Math.max(level, 1))}
+      地價 {price}（基礎價 {t.price}）｜價值 {tileValue(price, level)}｜過路費 {rentOf(price, Math.max(level, 1))}
+      {has &&
+        (game.buybacks[tile] >= MAX_BUYBACKS
+          ? "｜原地主已買回 2 次，這塊地鎖定，高價收購和吸血鬼都不能搶"
+          : `｜高價收購價 ${takeoverPrice(price, level)}`)}
       {has && `｜每次擲骰產出 ${out}（同色系 3 塊同特化 ×2）`}
     </div>
   );
@@ -534,19 +530,24 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const [spec, setSpec] = useState(0);
   // 升級送出後到下次輪詢更新前，鏈上的 upgraded 還是舊的，先在前端記住這回合已升級
   const [upgradeSentTurn, setUpgradeSentTurn] = useState<string | null>(null);
-  const canAct = myTurn && !game.turnPausedAt && game.chainTime < game.turnStartedAt + TURN_TIMEOUT;
+  const canAct = myTurn && game.chainTime < game.turnStartedAt + TURN_TIMEOUT;
 
   if (!me) return <div className="card">你在觀戰中（不是這個房間的玩家）。</div>;
 
   const here = TILES[me.position];
   const hereOwner = game.owners[me.position];
-  // 每回合只能申請一次；申請後要等其他人投票，通過才會買下
-  const canApply = canAct && game.rolled && here.kind === "property" && game.levels[me.position] === 0 && !game.buyVote;
+  const herePrice = landPrice(here, game.prices[me.position]);
+  const locked = me.smoke > SMOKE_LOCK;
+  // 空地直接用基礎價買下
+  const canBuy = canAct && game.rolled && here.kind === "property" && game.levels[me.position] === 0;
+  // 別人的地：付完過路費後可以用目前價值（含升級）× 120% 收購；原地主買回滿 2 次就不能再收購
+  const othersLand = here.kind === "property" && game.levels[me.position] > 0 && hereOwner !== myAddress();
+  const buybackFull = game.buybacks[me.position] >= MAX_BUYBACKS;
+  const canTakeover = canAct && game.rolled && othersLand && !buybackFull && !locked;
   const turnKey = `${game.round}:${game.currentIdx}`;
   const upgradedThisTurn = game.upgraded || upgradeSentTurn === turnKey;
   const canUpgrade =
     canAct && game.rolled && !upgradedThisTurn && hereOwner === myAddress() && game.levels[me.position] < 3;
-  const locked = me.smoke > SMOKE_LOCK;
   const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
   const n = BigInt(amount || "0");
   const myPool = poolOfTile(me.position);
@@ -576,9 +577,21 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
             </option>
           ))}
         </select>
-        <button disabled={busy || !canApply} onClick={() => act("申請買地", c("applyBuy", [roomId, spec]))}>
-          🏗️ 申請買下「{here.name}」{here.kind === "property" ? ` $${here.price}` : ""}（需投票）
-        </button>
+        {othersLand ? (
+          <button
+            disabled={busy || !canTakeover}
+            title="付目前價值（地價加升級）120% 給地主，地主不能拒絕，不排黑煙；等級與特化維持原本的，地價漲 120%"
+            onClick={() => act("高價收購", c("takeoverTile", [roomId]))}
+          >
+            {buybackFull
+              ? "原地主已買回 2 次，不能再收購"
+              : `🤝 高價收購「${here.name}」$${takeoverPrice(herePrice, game.levels[me.position])}${game.firstOwners[me.position] === myAddress() ? "（買回）" : ""}`}
+          </button>
+        ) : (
+          <button disabled={busy || !canBuy} onClick={() => act("買地", c("buyTile", [roomId, spec]))}>
+            🏗️ 買下「{here.name}」{here.kind === "property" ? ` $${here.price}` : ""}
+          </button>
+        )}
         {here.kind === "property" && (
           <button
             disabled={busy || !canUpgrade}
@@ -593,15 +606,13 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
               ? "已達最高等級"
               : upgradedThisTurn
                 ? "本回合已升級"
-                : `升級 $${Math.floor(tileValue(here, game.levels[me.position]) / 2)}`}
+                : `升級 $${Math.floor(tileValue(herePrice, game.levels[me.position]) / 2)}`}
           </button>
         )}
         <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>
           結束回合
         </button>
       </div>
-
-      {game.buyVote && <BuyVotePanel game={game} roomId={roomId} busy={busy} act={act} />}
 
       <details open={myTurn}>
         <summary>⚡ 閃電貸精靈：借錢 + 技能組合（同一筆交易，還不出來就全部回滾）</summary>
@@ -617,7 +628,8 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
           const valid = SKILLS[s.skill].needsTarget ? validTargets(game, me.address, borrowN, slots, i, s.skill) : [];
           const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
           const label = (id: number) =>
-            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}`;
+            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}` +
+            (s.skill === 0 && game.buybacks[id] >= MAX_BUYBACKS ? "🔒買回已滿" : "");
           const pickSkill = (skill: number) => {
             const v = validTargets(game, me.address, borrowN, slots, i, skill);
             setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
@@ -653,7 +665,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
               )}
               {SKILLS[s.skill].needsTarget && valid.length === 0 && (
                 <span className="muted small">
-                  {s.skill === 0 ? "場上沒有別人的地可以搶" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
+                  {s.skill === 0 ? "場上沒有別人的地可以搶（買回滿 2 次的地已鎖定）" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
                 </span>
               )}
               <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
@@ -922,122 +934,6 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
         </button>
       </div>
     </details>
-  );
-}
-
-/// 買地投票分兩個階段：
-///   1. 投票：其他所有玩家投贊成／反對。沒投票視同不反對；沒人反對（包含沒人投票）就直接通過
-///   2. 賄選：有人反對時暫停，申請人可以吸收反對者的黑煙，對方收下就改投贊成
-/// 有人反對時，最後用多數決（贊成 > 反對，平手不通過）決定能不能付松果買下
-function BuyVotePanel({ game, roomId, busy, act }: { game: GameView; roomId: bigint; busy: boolean; act: Act }) {
-  const v = game.buyVote!;
-  const [offers, setOffers] = useState<Record<string, string>>({});
-  const applicant = game.players[game.currentIdx];
-  const iAmApplicant = applicant?.address === myAddress();
-  const t = TILES[v.tile];
-  const c = (fn: string, args: unknown[]) => () => send({ ...core, functionName: fn as never, args: args as never });
-
-  if (v.status === "Passed" || v.status === "Rejected") {
-    return (
-      <div className="vote-box muted">
-        本回合申請買下「{t.name}」{v.status === "Passed" ? "通過，已買下" : "沒通過"}（贊成 {v.yes} / 反對 {v.no}）
-      </div>
-    );
-  }
-
-  const elapsed = game.chainTime - v.startedAt;
-  const left = Math.max(0, BUY_VOTE_WINDOW - elapsed);
-  const timeUp = elapsed > BUY_VOTE_WINDOW;
-  const allVoted = v.voters.every((x) => x.ballot !== "None");
-  const mine = v.voters.find((x) => x.address === myAddress());
-  const smokeOf = (a: string) => game.players.find((p) => p.address === a)?.smoke ?? 0n;
-  const ballotText = { None: "還沒投", Yes: "👍 贊成", No: "👎 反對" } as const;
-  const bribing = v.status === "Bribing";
-
-  return (
-    <div className="vote-box">
-      <div>
-        <b>
-          {bribing ? "⏸️ 有人反對，賄選階段" : "🏗️ 買地投票"}：{playerName(game, applicant.address)} 申請買下「{t.name}」${t.price}（
-          {SPECS[v.spec].icon}
-          {SPECS[v.spec].name}）
-        </b>{" "}
-        · 贊成 {v.yes} / 反對 {v.no} · {left > 0 ? `剩 ${left} 秒` : "時間到"}
-      </div>
-      <div className="muted small">
-        {bribing
-          ? "申請人可以向反對者開價：吸收對方的黑煙，對方收下就改投贊成。最後多數決，贊成比反對多才通過。"
-          : "所有人投票，沒投視同不反對。沒人反對（包含沒人投票）就直接通過；有人反對就暫停，進入賄選階段（每人每 2 回合只能賄選一次）。"}
-      </div>
-
-      {v.voters.map((x) => (
-        <div className="row" key={x.address}>
-          {playerName(game, x.address)}（💨 {smokeOf(x.address).toString()}）{ballotText[x.ballot]}
-          {iAmApplicant && bribing && x.ballot === "No" && (
-            <>
-              ｜吸收
-              <input
-                value={offers[x.address] ?? ""}
-                placeholder={x.offer > 0n ? x.offer.toString() : ""}
-                onChange={(e) => setOffers({ ...offers, [x.address]: e.target.value.replace(/\D/g, "") })}
-              />
-              點黑煙
-              <button
-                disabled={busy || left === 0 || !offers[x.address] || offers[x.address] === "0"}
-                onClick={() => act("開出賄賂", c("offerBribe", [roomId, x.address, BigInt(offers[x.address])]))}
-              >
-                💰 開價
-              </button>
-              {x.offer > 0n && <span className="muted small">目前開價 {x.offer.toString()}</span>}
-            </>
-          )}
-        </div>
-      ))}
-
-      {iAmApplicant ? (
-        <div className="row">
-          <button
-            disabled={busy || (!bribing && !allVoted && !timeUp)}
-            onClick={() => act(bribing ? "結算買地（多數決）" : "結算投票", c("resolveBuy", [roomId]))}
-          >
-            {bribing ? "結算（多數決）" : "結算投票"}
-          </button>
-          {!bribing && !allVoted && !timeUp && <span className="muted small">全員投完或時間到才能結算</span>}
-          {!bribing && !v.applicantCanBribe && (
-            <span className="muted small">你這 2 回合已經賄選過：有人反對就直接多數決</span>
-          )}
-          {bribing && <span className="muted small">開價就會用掉你這 2 回合的賄選次數</span>}
-        </div>
-      ) : !mine ? null : !bribing ? (
-        mine.ballot === "None" && (
-          <div className="row">
-            <button disabled={busy || left === 0} onClick={() => act("投贊成", c("voteBuy", [roomId, true]))}>
-              👍 贊成
-            </button>
-            <button disabled={busy || left === 0} onClick={() => act("投反對", c("voteBuy", [roomId, false]))}>
-              👎 反對
-            </button>
-          </div>
-        )
-      ) : mine.ballot === "No" ? (
-        <div className="row">
-          {mine.offer > 0n ? (
-            <>
-              <button disabled={busy || left === 0} onClick={() => act("收下賄賂", c("acceptBribe", [roomId, mine.offer]))}>
-                🤝 收下賄賂：甩掉 {mine.offer.toString()} 點黑煙，改投贊成
-              </button>
-              <button disabled={busy || left === 0} onClick={() => act("拒絕賄賂", c("rejectBribe", [roomId]))}>
-                ❌ 拒絕，維持反對
-              </button>
-            </>
-          ) : (
-            <span className="muted">等申請人開價…（不收就維持反對）</span>
-          )}
-        </div>
-      ) : (
-        <div className="muted small">等申請人跟反對者談條件…</div>
-      )}
-    </div>
   );
 }
 
