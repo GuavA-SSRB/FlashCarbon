@@ -17,7 +17,7 @@ export const FLASH_MAX_BORROW = 30_000n;
 export const CARBON_FLASH_FEE = 2n; // %
 export const LEVY_PER_SMOKE = 5n;
 export const LEVY_TURNS = 3;
-export const TAKEOVER_PCT = 120n; // 高價收購、吸血鬼奪地都付目前地價的 120%，成交價變成新的地價
+export const TAKEOVER_PCT = 120n; // 高價收購、吸血鬼奪地都付目前價值（含升級）的 120%，地價本身也漲 120%
 export const MAX_BUYBACKS = 2; // 原地主高價收購買回滿 2 次後，這塊地不能再被高價收購
 export const POOL_START = [
   { carbon: 30n, chips: 6_000n }, // FOREST_POOL_CARBON / FOREST_POOL_CHIPS

@@ -344,7 +344,7 @@ function describe(name: string, args: any, g: GameView): string {
     case "TileBought":
       return `${n(args.player)} 買下「${tile(args.tile)}」（${args.price}），特化為${SPECS[Number(args.spec)].icon}${SPECS[Number(args.spec)].name}`;
     case "TileTakenOver":
-      return `🤝 ${n(args.buyer)} 用 ${args.price} 高價收購 ${n(args.seller)} 的「${tile(args.tile)}」${args.buyback ? "（原地主買回）" : ""}，地價變成 ${args.price}`;
+      return `🤝 ${n(args.buyer)} 用 ${args.price} 高價收購 ${n(args.seller)} 的「${tile(args.tile)}」${args.buyback ? "（原地主買回）" : ""}`;
     case "TileUpgraded":
       return `${n(args.player)} 把「${tile(args.tile)}」升到 ${args.level} 級`;
     case "RentPaid":

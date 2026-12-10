@@ -338,19 +338,21 @@ contract FlashCarbonTest is Test {
         assertEq(levels[T1], 3);
     }
 
-    /// @notice 吸血鬼付目前地價（不含升級）的 120%，付完後地價變成成交價，等級最高 3 級
-    function test_VampirePaysLandPriceAndRaisesIt() public {
+    /// @notice 吸血鬼搶 3 級地：付「含升級價值 × 120%」，地主的升級投資拿得回來；地價漲 120%，
+    ///         已經 3 級不再升級，所以之後的 tileValue 等於付出的金額
+    function test_VampirePaysValueWithUpgrades() public {
         core.h_setTile(room, 23, bob, 3);
         assertEq(core.tileValue(room, 23), 4_050);
         vm.prank(alice);
         core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, 23));
-        assertEq(core.getPlayer(room, bob).chips, 5_000 + 2_160);
-        assertEq(core.getPlayer(room, alice).chips, 5_000 - 2_160);
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 4_860);
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 4_860);
         (address[24] memory owners, uint8[24] memory levels,) = core.getBoard(room);
         assertEq(owners[23], alice);
         assertEq(levels[23], 3);
         (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
-        assertEq(prices[23], 2_160);
+        assertEq(prices[23], 2_160, "land price itself rises 120%");
+        assertEq(core.tileValue(room, 23), 4_860, "value equals what was paid");
         assertEq(firstOwners[23], bob, "vampire does not change the first owner");
         assertEq(buybacks[23], 0, "vampire does not count as a buyback");
         assertEq(core.rentOf(room, 23), 2_160 / 5 * 3);
@@ -358,25 +360,40 @@ contract FlashCarbonTest is Test {
 
     // ───────────── 高價收購與地價 ─────────────
 
-    /// @notice 踩到別人的地：付過路費，然後可以用目前地價 × 120% 收購，地主不能拒絕、不排黑煙，等級與特化不變
+    /// @notice 踩到別人的地：付過路費，然後可以用目前價值（含升級）× 120% 收購，地主不能拒絕、不排黑煙，等級與特化不變
     function test_TakeoverPaysPremiumKeepsLevelAndSpec() public {
-        core.h_setTile(room, T5, bob, 2);
+        core.h_setTile(room, T5, bob, 2); // 價值 1000 + 500
         core.h_setSpec(room, T5, MonopolyCore.Spec.Commerce);
         core.h_land(room, alice, T5);
         vm.prank(alice);
         core.takeoverTile(room);
 
-        assertEq(core.getPlayer(room, alice).chips, 5_000 - 1_200);
-        assertEq(core.getPlayer(room, bob).chips, 5_000 + 1_200);
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 1_800);
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 1_800);
         assertEq(core.getPlayer(room, alice).smoke, 30, "no smoke");
         (address[24] memory owners, uint8[24] memory levels, MonopolyCore.Spec[24] memory specs) = core.getBoard(room);
         assertEq(owners[T5], alice);
         assertEq(levels[T5], 2, "takeover does not upgrade");
         assertEq(uint8(specs[T5]), uint8(MonopolyCore.Spec.Commerce));
         (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
-        assertEq(prices[T5], 1_200, "land price becomes the deal price");
+        assertEq(prices[T5], 1_200, "land price itself rises 120%");
+        assertEq(core.tileValue(room, T5), 1_800, "value equals what was paid");
         assertEq(firstOwners[T5], bob);
         assertEq(buybacks[T5], 0);
+    }
+
+    /// @notice 收購 3 級地：地主拿到含升級價值 × 120%，之後的 tileValue 等於付出的金額
+    function test_TakeoverLevelThreePaysUpgrades() public {
+        core.h_setTile(room, 23, bob, 3); // 1800 → 2700 → 4050
+        core.h_land(room, alice, 23);
+        vm.expectEmit(true, true, true, true);
+        emit MonopolyCore.TileTakenOver(room, alice, bob, 23, 4_860, false);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 4_860);
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 4_860);
+        assertEq(core.landPrice(room, 23), 2_160);
+        assertEq(core.tileValue(room, 23), 4_860);
     }
 
     /// @notice 地價漲了，過路費、升級費、下一次收購價都跟著漲

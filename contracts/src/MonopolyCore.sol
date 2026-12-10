@@ -59,7 +59,7 @@ contract MonopolyCore {
     uint256 public constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
     uint8 public constant LEVY_TURNS = 3; // 每位玩家接下來幾個自己的回合要繳
 
-    // 地價：買地時是基礎價，之後每次易手（高價收購、吸血鬼奪地）都變成成交價 = 目前地價 × 120%
+    // 易手（高價收購、吸血鬼奪地）：付目前價值（含升級）的 120% 給地主，地價本身也漲 120%
     uint256 public constant TAKEOVER_PCT = 120;
     uint8 public constant MAX_BUYBACKS = 2; // 原地主高價收購買回滿 2 次後，這塊地不能再被高價收購
 
@@ -151,7 +151,7 @@ contract MonopolyCore {
         address[24] owners;
         uint8[24] levels;
         Spec[24] specs;
-        uint256[24] prices; // 目前地價：買地時是基礎價，每次易手變成成交價；無主地是 0
+        uint256[24] prices; // 目前地價：買地時是基礎價，每次易手漲 TAKEOVER_PCT%；無主地是 0
         address[24] firstOwners; // 原地主：第一個買下這塊地的人
         uint8[24] buybacks; // 原地主用高價收購買回的次數
     }
@@ -177,11 +177,12 @@ contract MonopolyCore {
     event DiceRolled(uint256 indexed roomId, address indexed player, uint8 d1, uint8 d2, uint8 newPosition);
     event PassedStart(uint256 indexed roomId, address indexed player, uint256 salary);
     event TileBought(uint256 indexed roomId, address indexed player, uint8 tile, uint256 price, Spec spec);
-    /// @param price 成交價，也是這塊地新的地價
+    /// @param price 收購者付給原地主的松果（目前價值 × 120%）
     event TileTakenOver(
         uint256 indexed roomId, address indexed buyer, address indexed seller, uint8 tile, uint256 price, bool buyback
     );
-    event TileUpgraded(uint256 indexed roomId, address indexed player, uint8 tile, uint8 level);
+    /// @param cost 這次升級花的松果（升級前價值的一半）
+    event TileUpgraded(uint256 indexed roomId, address indexed player, uint8 tile, uint8 level, uint256 cost);
     event RentPaid(uint256 indexed roomId, address indexed from, address indexed to, uint256 amount);
     event CarbonProduced(uint256 indexed roomId, address indexed player, uint256 amount);
     event CommerceIncome(uint256 indexed roomId, address indexed player, uint256 amount);
@@ -388,8 +389,8 @@ contract MonopolyCore {
         emit TileBought(roomId, msg.sender, tile, price, spec);
     }
 
-    /// @notice 高價收購目前所在、別人的地：付「目前地價 × 120%」給地主，地主不能拒絕，不排黑煙。
-    ///         等級與特化維持原本的，成交價變成這塊地新的地價。
+    /// @notice 高價收購目前所在、別人的地：付「目前價值（含升級）× 120%」給地主，地主不能拒絕，不排黑煙。
+    ///         等級與特化維持原本的，地價漲 120%，所以易手後的目前價值等於這次付出的金額。
     ///         原地主買回自己的地每次算 1 次，滿 MAX_BUYBACKS 次後這塊地不能再被高價收購（吸血鬼不受限制）。
     function takeoverTile(uint256 roomId) external onlyCurrent(roomId) activeTurn(roomId) {
         Room storage r = rooms[roomId];
@@ -407,16 +408,18 @@ contract MonopolyCore {
         _checkWin(roomId, r, seller);
     }
 
-    /// @dev 易手（高價收購、吸血鬼奪地）：付目前地價的 120% 給地主，地價變成成交價
+    /// @dev 易手（高價收購、吸血鬼奪地）：付目前價值（地價加升級投入）的 120% 給地主，地主的升級投資也拿得回來。
+    ///      地價本身也漲 120%，升級部分照舊用 tileValue 的公式從地價推算，不會重複計算；
+    ///      所以等級不變時，易手後的 tileValue 等於這次付出的金額（只差整數捨去）。
     function _changeHands(uint256 roomId, Room storage r, PlayerState storage p, uint8 tile, address seller)
         internal
         returns (uint256 price)
     {
-        price = (r.prices[tile] * TAKEOVER_PCT) / 100;
+        price = (tileValue(roomId, tile) * TAKEOVER_PCT) / 100;
         _spend(p, price);
         states[roomId][seller].chips += price;
         r.owners[tile] = msg.sender;
-        r.prices[tile] = price;
+        r.prices[tile] = (r.prices[tile] * TAKEOVER_PCT) / 100;
     }
 
     /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）。每回合最多升一級。
@@ -432,7 +435,7 @@ contract MonopolyCore {
         _spend(p, cost);
         r.levels[tile] += 1;
         r.upgraded = true;
-        emit TileUpgraded(roomId, msg.sender, tile, r.levels[tile]);
+        emit TileUpgraded(roomId, msg.sender, tile, r.levels[tile], cost);
     }
 
     /// @notice 結束回合。被黑煙鎖定的玩家可以不擲骰直接結束。
@@ -506,7 +509,7 @@ contract MonopolyCore {
             if (t >= BOARD_SIZE) revert BadTarget();
             address victim = r.owners[t];
             if (victim == address(0) || victim == msg.sender) revert BadTarget();
-            _changeHands(roomId, r, p, t, victim); // 付目前地價的 120% 給原屋主當補償，不計入原地主買回次數
+            _changeHands(roomId, r, p, t, victim); // 付目前價值（含升級）的 120% 給原屋主當補償，不計入原地主買回次數
             if (r.levels[t] < 3) r.levels[t] += 1;
             smoke = 40;
         } else if (a.skill == Skill.RugPull) {
@@ -917,7 +920,7 @@ contract MonopolyCore {
         return (TileKind.Property, group, price);
     }
 
-    /// @notice 目前地價：買地時是基礎價，之後每次易手變成成交價；無主地回傳基礎價
+    /// @notice 目前地價：買地時是基礎價，之後每次易手漲 TAKEOVER_PCT%；無主地回傳基礎價
     function landPrice(uint256 roomId, uint8 tile) public view returns (uint256) {
         uint256 price = rooms[roomId].prices[tile];
         if (price > 0) return price;

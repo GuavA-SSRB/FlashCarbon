@@ -1,6 +1,6 @@
 // 技能閃電貸的盈虧預覽：照 MonopolyCore.flashCombo / _useSkill 的順序模擬一次。
 // 改了合約的技能算法或順序，這裡要一起改，否則預覽會和上鏈結果不一致。
-import { SKILLS, TILES } from "./board";
+import { SKILLS, TILES, raisedLandPrice, takeoverPrice } from "./board";
 import {
   FLASH_MAX_BORROW,
   FLASH_RATE,
@@ -92,8 +92,8 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
         error = `${no}：要選別人的地`;
         break;
       }
-      // 和合約 _changeHands 一致：付目前地價（不含升級投入）的 120%，成交價變成新的地價
-      const cost = (BigInt(prices[t]) * VAMPIRE.payPct) / 100n;
+      // 和合約 _changeHands 一致：付目前價值（地價加升級）的 120%，地價本身漲 120%
+      const cost = BigInt(takeoverPrice(prices[t], levels[t]));
       if (myChips() < cost) {
         error = `${no}：松果不足，要付 ${fmt(cost)}，當下只有 ${fmt(myChips())}`;
         break;
@@ -101,7 +101,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       addChips(me, -cost);
       addChips(victim, cost);
       owners[t] = me;
-      prices[t] = Number(cost);
+      prices[t] = raisedLandPrice(prices[t]);
       if (levels[t] < MAX_LEVEL) levels[t] += 1;
       skillSmoke = VAMPIRE.smoke;
       label = `→ #${t} ${TILES[t].name}`;

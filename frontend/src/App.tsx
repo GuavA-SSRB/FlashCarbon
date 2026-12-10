@@ -474,7 +474,7 @@ function TileDetail({ game, tile }: { game: GameView; tile: number }) {
       {has &&
         (game.buybacks[tile] >= MAX_BUYBACKS
           ? "｜原地主已買回 2 次，不能再高價收購"
-          : `｜高價收購價 ${takeoverPrice(price)}`)}
+          : `｜高價收購價 ${takeoverPrice(price, level)}`)}
       {has && `｜每次擲骰產出 ${out}（同色系 3 塊同特化 ×2）`}
     </div>
   );
@@ -540,7 +540,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const locked = me.smoke > SMOKE_LOCK;
   // 空地直接用基礎價買下
   const canBuy = canAct && game.rolled && here.kind === "property" && game.levels[me.position] === 0;
-  // 別人的地：付完過路費後可以用目前地價 × 120% 收購；原地主買回滿 2 次就不能再收購
+  // 別人的地：付完過路費後可以用目前價值（含升級）× 120% 收購；原地主買回滿 2 次就不能再收購
   const othersLand = here.kind === "property" && game.levels[me.position] > 0 && hereOwner !== myAddress();
   const buybackFull = game.buybacks[me.position] >= MAX_BUYBACKS;
   const canTakeover = canAct && game.rolled && othersLand && !buybackFull && !locked;
@@ -580,12 +580,12 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
         {othersLand ? (
           <button
             disabled={busy || !canTakeover}
-            title="付目前地價 120% 給地主，地主不能拒絕，不排黑煙；等級與特化維持原本的，成交價變成新的地價"
+            title="付目前價值（地價加升級）120% 給地主，地主不能拒絕，不排黑煙；等級與特化維持原本的，地價漲 120%"
             onClick={() => act("高價收購", c("takeoverTile", [roomId]))}
           >
             {buybackFull
               ? "原地主已買回 2 次，不能再收購"
-              : `🤝 高價收購「${here.name}」$${takeoverPrice(herePrice)}${game.firstOwners[me.position] === myAddress() ? "（買回）" : ""}`}
+              : `🤝 高價收購「${here.name}」$${takeoverPrice(herePrice, game.levels[me.position])}${game.firstOwners[me.position] === myAddress() ? "（買回）" : ""}`}
           </button>
         ) : (
           <button disabled={busy || !canBuy} onClick={() => act("買地", c("buyTile", [roomId, spec]))}>

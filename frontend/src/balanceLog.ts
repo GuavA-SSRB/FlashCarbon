@@ -5,8 +5,7 @@
 // 偷偷改了別人的松果，事件裡沒有金額），就改成在這個區塊最後一行列出整體的前後餘額，不亂猜。
 //
 // 每一種會動到松果的事件，算法要和合約一致（MonopolyCore.sol 的 rollDice、_resolveTile、
-// upgradeTile、resolveBuy、_buy、_sell、_settleTurnEnd、applyHeavyTax）。
-import { TILES, tileValue } from "./board";
+// upgradeTile、buyTile、takeoverTile、_buy、_sell、_settleTurnEnd、applyHeavyTax）。
 
 export const ZERO = "0x0000000000000000000000000000000000000000";
 
@@ -27,6 +26,7 @@ export function touchesChips(e: ChainEvent): boolean {
     case "RentPaid":
     case "TileBought":
     case "TileUpgraded":
+    case "TileTakenOver":
     case "LevyPaid":
     case "CarbonTraded":
     case "FlashCombo":
@@ -60,11 +60,15 @@ function deltas(e: ChainEvent, running: Balances, players: readonly string[]): [
           ];
     case "TileBought":
       return [[key(a.player), -(a.price as bigint)]];
-    case "TileUpgraded": {
-      // 升級花費 = 升級前價值的一半（合約 upgradeTile）
-      const cost = Math.floor(tileValue(TILES[Number(a.tile)], Number(a.level) - 1) / 2);
-      return [[key(a.player), -BigInt(cost)]];
-    }
+    case "TileUpgraded":
+      // 升級花費直接用事件裡的 cost（地價會隨易手上漲，前端推算不準）
+      return [[key(a.player), -(a.cost as bigint)]];
+    case "TileTakenOver":
+      // 高價收購：收購者付 price，原地主收 price
+      return [
+        [key(a.buyer), -(a.price as bigint)],
+        [key(a.seller), a.price],
+      ];
     case "LevyPaid":
       return [[key(a.player), -(a.amount as bigint)]];
     case "CarbonTraded":

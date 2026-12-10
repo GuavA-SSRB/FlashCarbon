@@ -92,8 +92,11 @@ export const tileValue = (price: number, level: number) => {
   }
   return value;
 };
-/// 易手價：和 MonopolyCore._changeHands 一致，高價收購與吸血鬼都付目前地價 × 120%（無條件捨去）
-export const takeoverPrice = (price: number) => Number((BigInt(price) * TAKEOVER_PCT) / 100n);
+/// 易手價：和 MonopolyCore._changeHands 一致，高價收購與吸血鬼都付目前價值（地價加升級）× 120%（無條件捨去）
+export const takeoverPrice = (price: number, level: number) =>
+  Number((BigInt(tileValue(price, level)) * TAKEOVER_PCT) / 100n);
+/// 易手後的新地價：和 MonopolyCore._changeHands 一致，只有地價本身漲 120%，升級部分照舊從地價推算
+export const raisedLandPrice = (price: number) => Number((BigInt(price) * TAKEOVER_PCT) / 100n);
 
 /// 過路費：和 MonopolyCore.rentOf 一致，目前地價 ÷ 5 × 等級
 export const rentOf = (price: number, level: number) => Math.floor(price / 5) * level;
@@ -102,7 +105,7 @@ export const SKILLS = [
   {
     id: 0,
     name: "吸血鬼攻擊",
-    desc: `付目前地價 ${VAMPIRE.payPct}% 給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
+    desc: `付目前價值（含升級）${VAMPIRE.payPct}% 給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
     needsTarget: true,
   },
   {

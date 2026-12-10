@@ -43,14 +43,37 @@ describe("balanceNotes", () => {
     expect(notes).toEqual(["（松果 300 → 0）"]);
   });
 
-  it("升級花升級前價值的一半；買碳權扣松果", () => {
-    // tile 1 基礎價 800：1 級升 2 級花 400
+  it("升級用事件裡的 cost 扣松果；買碳權扣松果", () => {
+    // tile 1 基礎價 800：1 級升 2 級花 400（合約 TileUpgraded 事件帶 cost）
     const events = [
-      ev("TileUpgraded", { player: alice, tile: 1, level: 2 }),
+      ev("TileUpgraded", { player: alice, tile: 1, level: 2, cost: 400n }),
       ev("CarbonTraded", { player: alice, pool: 0, isBuy: true, amount: 5n, chips: 120n }),
     ];
     const notes = balanceNotes(events, bal(2000n, 0n, 0n), bal(1480n, 0n, 0n), players, name);
     expect(notes).toEqual(["（松果 2000 → 1600）", "（松果 1600 → 1480）"]);
+  });
+
+  it("直接購買空地：扣基礎價", () => {
+    const events = [ev("TileBought", { player: alice, tile: 5, price: 1000n, spec: 0 })];
+    const notes = balanceNotes(events, bal(5000n, 0n, 0n), bal(4000n, 0n, 0n), players, name);
+    expect(notes).toEqual(["（松果 5000 → 4000）"]);
+  });
+
+  it("付過路費後高價收購：收購者付錢、原地主收錢，每一行都是當下的餘額", () => {
+    // 合約 test_TakeoverLevelThreePaysUpgrades：3 級雨林價值 4050 → 收購價 4860
+    const events = [
+      ev("RentPaid", { from: alice, to: bob, amount: 1080n }),
+      ev("TileTakenOver", { buyer: alice, seller: bob, tile: 23, price: 4860n, buyback: false }),
+    ];
+    const notes = balanceNotes(events, bal(6000n, 5000n, 0n), bal(60n, 10940n, 0n), players, name);
+    expect(notes).toEqual(["（松果 6000 → 4920；Bob 5000 → 6080）", "（松果 4920 → 60；Bob 6080 → 10940）"]);
+  });
+
+  it("易手過的地升級：照事件的 cost，不用基礎價推算", () => {
+    // 合約 test_LandPriceDrivesRentUpgradeAndNextTakeover：地價 1200 的 1 級地升級花 600（用基礎價推算會是 500）
+    const events = [ev("TileUpgraded", { player: alice, tile: 5, level: 2, cost: 600n })];
+    const notes = balanceNotes(events, bal(3800n, 0n, 0n), bal(3200n, 0n, 0n), players, name);
+    expect(notes).toEqual(["（松果 3800 → 3200）"]);
   });
 
   it("黑煙王重稅：黑煙王寫在前面，其他人平分", () => {

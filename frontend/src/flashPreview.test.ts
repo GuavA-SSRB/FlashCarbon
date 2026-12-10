@@ -86,10 +86,10 @@ describe("previewFlashCombo：對照合約測試", () => {
     expect(pv.board.owners[T1]).toBe(ZERO);
   });
 
-  it("test_VampirePaysLandPriceAndRaisesIt：付目前地價（不含升級）的 120%，地價變成成交價", () => {
+  it("test_VampirePaysValueWithUpgrades：付含升級的目前價值 × 120%，地價本身漲 120%", () => {
     const pv = previewFlashCombo(game({ tiles: [[23, bob, 3]] }), alice, 0n, [act(VAMPIRE, 23)]);
     expect(pv.ok).toBe(true);
-    expect(pv.after).toBe(5_000n - 2_160n);
+    expect(pv.after).toBe(5_000n - 4_860n);
     expect(pv.board.levels[23]).toBe(3);
     expect(pv.board.prices[23]).toBe(2_160);
   });
@@ -97,6 +97,7 @@ describe("previewFlashCombo：對照合約測試", () => {
   it("易手過的地：吸血鬼付漲過的地價 × 120%", () => {
     const pv = previewFlashCombo(game({ tiles: [[T5, bob, 1]], prices: { [T5]: 1_440 } }), alice, 0n, [act(VAMPIRE, T5)]);
     expect(pv.after).toBe(5_000n - 1_728n);
+    expect(pv.board.prices[T5]).toBe(1_728);
   });
 
   it("test_RugPullRequiresLevel2：拆 1 級地不合法", () => {
