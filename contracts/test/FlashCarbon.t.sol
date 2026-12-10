@@ -44,10 +44,6 @@ contract TestCore is MonopolyCore {
         rooms[roomId].round = v;
     }
 
-    function h_setLastBribe(uint256 roomId, address who, uint16 v) external {
-        states[roomId][who].lastBribeRound = v;
-    }
-
     function h_giveCarbon(address who, uint256 amount) external {
         carbon.mint(who, amount);
     }

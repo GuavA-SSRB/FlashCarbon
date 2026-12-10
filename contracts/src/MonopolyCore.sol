@@ -21,7 +21,7 @@ contract MonopolyCore {
     uint256 public constant MAX_ROUNDS = 20;
     uint256 public constant TURN_TIMEOUT = 120; // 秒
     uint256 public constant START_CHIPS = 5_000;
-    uint256 public constant START_SMOKE = 30; // 開局黑煙，讓賄選從第一回合就有籌碼
+    uint256 public constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
     uint256 public constant GO_SALARY = 1_000;
     uint256 public constant WIN_CHIPS = 12_000;
     uint256 public constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
@@ -62,8 +62,6 @@ contract MonopolyCore {
     // 地價：買地時是基礎價，之後每次易手（高價收購、吸血鬼奪地）都變成成交價 = 目前地價 × 120%
     uint256 public constant TAKEOVER_PCT = 120;
     uint8 public constant MAX_BUYBACKS = 2; // 原地主高價收購買回滿 2 次後，這塊地不能再被高價收購
-
-    uint256 public constant BRIBE_COOLDOWN = 2; // 每位申請人每 2 回合只能賄選一次
 
     // ───────────────────────── 資料結構 ─────────────────────────
     enum Status {
@@ -133,7 +131,6 @@ contract MonopolyCore {
         uint256 chips;
         uint256 smoke;
         uint256 retired; // 淨零進度：累計銷毀碳權中超過抵銷黑煙的片數 = 治理聲譽 veCarbon
-        uint16 lastBribeRound; // 最近一次賄選的回合（0 = 從沒賄選過）
         uint8 cleanHistory; // 最近幾個自己的回合結束時黑煙是否為 0（最低位元 = 最近一回合）
         uint16 turnsEnded; // 已經結束的自己回合數
         uint8 levyTurnsLeft; // 全面碳稅還要繳幾個回合
@@ -420,12 +417,6 @@ contract MonopolyCore {
         states[roomId][seller].chips += price;
         r.owners[tile] = msg.sender;
         r.prices[tile] = price;
-    }
-
-    /// @notice 這位玩家現在能不能賄選（每 2 回合一次）
-    function canBribe(uint256 roomId, address who) public view returns (bool) {
-        uint16 last = states[roomId][who].lastBribeRound;
-        return last == 0 || rooms[roomId].round >= last + BRIBE_COOLDOWN;
     }
 
     /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）。每回合最多升一級。

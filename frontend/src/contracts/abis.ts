@@ -40,19 +40,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "BRIBE_COOLDOWN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "CARBON_FLASH_FEE",
     "inputs": [],
     "outputs": [
@@ -572,30 +559,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "canBribe",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "who",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "carbon",
     "inputs": [],
     "outputs": [
@@ -905,11 +868,6 @@ export const monopolyAbi = [
             "name": "retired",
             "type": "uint256",
             "internalType": "uint256"
-          },
-          {
-            "name": "lastBribeRound",
-            "type": "uint16",
-            "internalType": "uint16"
           },
           {
             "name": "cleanHistory",
