@@ -61,7 +61,7 @@ contract MonopolyCore {
 
     // 易手（高價收購、吸血鬼奪地）：付目前價值（含升級）的 120% 給地主，地價本身也漲 120%
     uint256 public constant TAKEOVER_PCT = 120;
-    uint8 public constant MAX_BUYBACKS = 2; // 原地主高價收購買回滿 2 次後，這塊地不能再被高價收購
+    uint8 public constant MAX_BUYBACKS = 2; // 原地主買回（高價收購或吸血鬼搶回都算）滿 2 次後，這塊地鎖定，誰都不能再搶
 
     // ───────────────────────── 資料結構 ─────────────────────────
     enum Status {
@@ -153,7 +153,7 @@ contract MonopolyCore {
         Spec[24] specs;
         uint256[24] prices; // 目前地價：買地時是基礎價，每次易手漲 TAKEOVER_PCT%；無主地是 0
         address[24] firstOwners; // 原地主：第一個買下這塊地的人
-        uint8[24] buybacks; // 原地主用高價收購買回的次數
+        uint8[24] buybacks; // 原地主買回的次數（高價收購或吸血鬼搶回都算）
     }
 
     CarbonToken public immutable carbon;
@@ -237,7 +237,7 @@ contract MonopolyCore {
     error ZeroAmount();
     error TurnExpired();
     error NotTakeoverable(); // 高價收購只能收購所在格、別人的地
-    error BuybackLimit(); // 原地主已經買回 MAX_BUYBACKS 次，這塊地不能再被高價收購
+    error BuybackLimit(); // 原地主已經買回 MAX_BUYBACKS 次，這塊地鎖定，高價收購和吸血鬼都不能再搶
 
     constructor(CarbonToken carbon_) {
         carbon = carbon_;
@@ -391,7 +391,7 @@ contract MonopolyCore {
 
     /// @notice 高價收購目前所在、別人的地：付「目前價值（含升級）× 120%」給地主，地主不能拒絕，不排黑煙。
     ///         等級與特化維持原本的，地價漲 120%，所以易手後的目前價值等於這次付出的金額。
-    ///         原地主買回自己的地每次算 1 次，滿 MAX_BUYBACKS 次後這塊地不能再被高價收購（吸血鬼不受限制）。
+    ///         原地主買回自己的地每次算 1 次（用吸血鬼搶回也算），滿 MAX_BUYBACKS 次後這塊地鎖定，高價收購和吸血鬼都不能再搶。
     function takeoverTile(uint256 roomId) external onlyCurrent(roomId) activeTurn(roomId) {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
@@ -509,7 +509,9 @@ contract MonopolyCore {
             if (t >= BOARD_SIZE) revert BadTarget();
             address victim = r.owners[t];
             if (victim == address(0) || victim == msg.sender) revert BadTarget();
-            _changeHands(roomId, r, p, t, victim); // 付目前價值（含升級）的 120% 給原屋主當補償，不計入原地主買回次數
+            if (r.buybacks[t] >= MAX_BUYBACKS) revert BuybackLimit(); // 買回滿 2 次的地已鎖定，吸血鬼也不能搶
+            if (r.firstOwners[t] == msg.sender) r.buybacks[t] += 1; // 原地主用吸血鬼搶回，和高價收購買回一樣算 1 次
+            _changeHands(roomId, r, p, t, victim); // 付目前價值（含升級）的 120% 給原屋主當補償
             if (r.levels[t] < 3) r.levels[t] += 1;
             smoke = 40;
         } else if (a.skill == Skill.RugPull) {

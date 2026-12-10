@@ -473,7 +473,7 @@ function TileDetail({ game, tile }: { game: GameView; tile: number }) {
       地價 {price}（基礎價 {t.price}）｜價值 {tileValue(price, level)}｜過路費 {rentOf(price, Math.max(level, 1))}
       {has &&
         (game.buybacks[tile] >= MAX_BUYBACKS
-          ? "｜原地主已買回 2 次，不能再高價收購"
+          ? "｜原地主已買回 2 次，這塊地鎖定，高價收購和吸血鬼都不能搶"
           : `｜高價收購價 ${takeoverPrice(price, level)}`)}
       {has && `｜每次擲骰產出 ${out}（同色系 3 塊同特化 ×2）`}
     </div>
@@ -628,7 +628,8 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
           const valid = SKILLS[s.skill].needsTarget ? validTargets(game, me.address, borrowN, slots, i, s.skill) : [];
           const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
           const label = (id: number) =>
-            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}`;
+            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}` +
+            (s.skill === 0 && game.buybacks[id] >= MAX_BUYBACKS ? "🔒買回已滿" : "");
           const pickSkill = (skill: number) => {
             const v = validTargets(game, me.address, borrowN, slots, i, skill);
             setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
@@ -664,7 +665,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
               )}
               {SKILLS[s.skill].needsTarget && valid.length === 0 && (
                 <span className="muted small">
-                  {s.skill === 0 ? "場上沒有別人的地可以搶" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
+                  {s.skill === 0 ? "場上沒有別人的地可以搶（買回滿 2 次的地已鎖定）" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
                 </span>
               )}
               <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>

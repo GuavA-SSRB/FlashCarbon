@@ -74,7 +74,7 @@ export interface GameView {
   specs: number[]; // 0 生態、1 商業
   prices: number[]; // 鏈上存的目前地價，無主地是 0（顯示時用 board.ts 的 landPrice 換成基礎價）
   firstOwners: Address[]; // 原地主
-  buybacks: number[]; // 原地主高價收購買回的次數
+  buybacks: number[]; // 原地主買回的次數（高價收購或吸血鬼搶回都算）
   pools: [PoolView, PoolView]; // 森林、城市兩個碳權池
   carbonFlashUsed: boolean; // 我這回合已經用過碳權閃電貸
   current?: ProposalView; // 本回合的提案

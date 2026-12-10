@@ -173,7 +173,7 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   VotingStillOpen: () => "投票還在進行中，等這回合結束",
   AlreadyExecuted: () => "法案已經執行過了",
   NotTakeoverable: () => "高價收購只能收購你所在格、別人的地",
-  BuybackLimit: () => "原地主已經買回這塊地 2 次，不能再被高價收購（吸血鬼不受限制）",
+  BuybackLimit: () => "原地主已經買回這塊地 2 次，這塊地鎖定了，高價收購和吸血鬼都不能搶",
   GameAlreadySet: () => "碳權合約已經綁定遊戲合約，不能再更改",
   RoomFull: () => "房間已滿（最多 6 人）",
   AlreadyJoined: () => "你已經在房間裡了",

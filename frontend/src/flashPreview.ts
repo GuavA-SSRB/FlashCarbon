@@ -5,6 +5,7 @@ import {
   FLASH_MAX_BORROW,
   FLASH_RATE,
   FLASH_RATE_GROUP,
+  MAX_BUYBACKS,
   MAX_LEVEL,
   ROBIN_HOOD,
   RUG_PULL,
@@ -45,7 +46,7 @@ export interface FlashPreview {
   ok: boolean; // 預估會成功上鏈
   smokeBefore: bigint;
   smokeAfter: bigint;
-  board: { owners: string[]; levels: number[]; prices: number[] }; // 技能做完之後的棋盤（用來決定下一個技能能選哪些地）
+  board: { owners: string[]; levels: number[]; prices: number[]; firstOwners: string[]; buybacks: number[] }; // 技能做完之後的棋盤（用來決定下一個技能能選哪些地）
 }
 
 /// 模擬 flashCombo(borrow, slots)。只讀 game，不會改到它。
@@ -53,6 +54,8 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
   const owners = [...game.owners] as string[];
   const levels = [...game.levels];
   const prices = [...game.prices];
+  const firstOwners = [...game.firstOwners] as string[];
+  const buybacks = [...game.buybacks];
   const chips = new Map(game.players.map((p) => [p.address.toLowerCase(), p.chips]));
   const meKey = me.toLowerCase();
   const myChips = () => chips.get(meKey) ?? 0n;
@@ -92,6 +95,11 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
         error = `${no}：要選別人的地`;
         break;
       }
+      // 和合約一致：原地主買回滿 MAX_BUYBACKS 次的地已鎖定，吸血鬼也不能搶
+      if (buybacks[t] >= MAX_BUYBACKS) {
+        error = `${no}：#${t} 原地主已經買回 ${MAX_BUYBACKS} 次，這塊地鎖定了`;
+        break;
+      }
       // 和合約 _changeHands 一致：付目前價值（地價加升級）的 120%，地價本身漲 120%
       const cost = BigInt(takeoverPrice(prices[t], levels[t]));
       if (myChips() < cost) {
@@ -100,6 +108,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       }
       addChips(me, -cost);
       addChips(victim, cost);
+      if (same(firstOwners[t], me)) buybacks[t] += 1; // 原地主用吸血鬼搶回也算 1 次買回
       owners[t] = me;
       prices[t] = raisedLandPrice(prices[t]);
       if (levels[t] < MAX_LEVEL) levels[t] += 1;
@@ -117,7 +126,9 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       addChips(me, (BigInt(TILES[t].price) * RUG_PULL.payoutPct) / 100n);
       owners[t] = ZERO;
       levels[t] = 0;
-      prices[t] = 0;
+      prices[t] = 0; // 清空後地價、原地主、買回次數都重設
+      firstOwners[t] = ZERO;
+      buybacks[t] = 0;
       skillSmoke = RUG_PULL.smoke;
       label = `→ #${t} ${TILES[t].name}`;
     } else {
@@ -173,18 +184,18 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
     ok,
     smokeBefore,
     smokeAfter: smoke,
-    board: { owners, levels, prices },
+    board: { owners, levels, prices, firstOwners, buybacks },
   };
 }
 
 /// 第 slotIndex 個技能槽能合法選的地：照前面技能做完之後的棋盤判斷
-/// （例如先吸血鬼搶到地升到 2 級，下一個技能就能對同一塊地 Rug Pull）
+/// （例如先吸血鬼搶到地升到 2 級，下一個技能就能對同一塊地 Rug Pull；吸血鬼不能選買回已滿、鎖定的地）
 export function validTargets(game: GameView, me: string, borrow: bigint, slots: SkillSlot[], slotIndex: number, skill: number) {
-  const { owners, levels } = previewFlashCombo(game, me, borrow, slots.slice(0, slotIndex)).board;
+  const { owners, levels, buybacks } = previewFlashCombo(game, me, borrow, slots.slice(0, slotIndex)).board;
   return TILES.filter((t) => t.kind === "property")
     .filter((t) =>
       skill === 0
-        ? !same(owners[t.id], ZERO) && !same(owners[t.id], me)
+        ? !same(owners[t.id], ZERO) && !same(owners[t.id], me) && buybacks[t.id] < MAX_BUYBACKS
         : skill === 1
           ? same(owners[t.id], me) && levels[t.id] >= RUG_PULL.minLevel
           : true,

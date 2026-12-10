@@ -522,20 +522,55 @@ contract FlashCarbonTest is Test {
         core.takeoverTile(room);
     }
 
-    /// @notice 吸血鬼不受買回次數限制，也不計入次數
-    function test_VampireIgnoresBuybackLimit() public {
+    /// @dev who 用吸血鬼遠端搶 tile（不借錢；先重設三人的松果與 who 的黑煙，避免觸發勝利或碳債鎖定）
+    function _vampire(address who, uint8 tile) internal {
+        _passTo(who);
+        core.h_land(room, who, 0);
+        core.h_setChips(room, alice, 5_000);
+        core.h_setChips(room, bob, 5_000);
+        core.h_setChips(room, carol, 5_000);
+        core.h_setSmoke(room, who, 0);
+        vm.prank(who);
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, tile));
+    }
+
+    /// @notice 買回滿 2 次的地對所有人鎖定：吸血鬼也不能搶
+    function test_VampireBlockedByBuybackLimit() public {
         core.h_setTile(room, T5, bob, 1);
         _takeover(carol, T5);
         _takeover(bob, T5);
         _takeover(carol, T5);
         _takeover(bob, T5); // 買回滿 2 次
         _passTo(alice);
+        core.h_land(room, alice, 0);
         vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BuybackLimit.selector));
         core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, T5));
-        (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T5], alice);
+    }
+
+    /// @notice 原地主用吸血鬼搶回也算 1 次買回；別人用吸血鬼搶不算。第 2 次買回後，高價收購也被擋
+    function test_VampireBuybackCounts() public {
+        core.h_setTile(room, T5, bob, 1);
+        _vampire(carol, T5); // carol 搶走，不算
         (,, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(buybacks[T5], 0);
+
+        _vampire(bob, T5); // 原地主 bob 用吸血鬼搶回：第 1 次
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T5], bob);
+        (,, buybacks) = core.getLand(room);
+        assertEq(buybacks[T5], 1);
+
+        _takeover(alice, T5); // alice 收購，不算
+        _vampire(bob, T5); // bob 再用吸血鬼搶回：第 2 次
+        (,, buybacks) = core.getLand(room);
         assertEq(buybacks[T5], 2);
+
+        _passTo(carol);
+        core.h_land(room, carol, T5);
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BuybackLimit.selector));
+        core.takeoverTile(room);
     }
 
     /// @notice Rug Pull 清空後，地價、原地主、買回次數都重設；下一個買的人用基礎價買、成為原地主

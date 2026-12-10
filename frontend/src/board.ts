@@ -105,7 +105,7 @@ export const SKILLS = [
   {
     id: 0,
     name: "吸血鬼攻擊",
-    desc: `付目前價值（含升級）${VAMPIRE.payPct}% 給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
+    desc: `付目前價值（含升級）${VAMPIRE.payPct}% 給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}；買回滿 2 次的地不能搶）`,
     needsTarget: true,
   },
   {
