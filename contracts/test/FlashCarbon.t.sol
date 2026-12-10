@@ -17,6 +17,10 @@ contract TestCore is MonopolyCore {
         rooms[roomId].upgraded = false; // 模擬新的一次停留
     }
 
+    function h_setPosition(uint256 roomId, address who, uint8 tile) external {
+        states[roomId][who].position = tile;
+    }
+
     /// @dev 和 buyTile 一樣：有地主時地價是基礎價、原地主是 owner
     function h_setTile(uint256 roomId, uint8 tile, address owner, uint8 level) external {
         Room storage r = rooms[roomId];
@@ -753,6 +757,254 @@ contract FlashCarbonTest is Test {
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
         core.leaveTable(lobby);
         vm.stopPrank();
+    }
+
+    // ───────────── BOT 代打 ─────────────
+
+    /// alice 離開後期限到，由 bob 觸發 BOT 走完她的回合
+    function _botPlaysAlice() internal {
+        vm.prank(alice);
+        core.leaveTable(room);
+        vm.warp(vm.getBlockTimestamp() + 15);
+        vm.prank(bob);
+        core.skipTurn(room);
+    }
+
+    /// @notice 閒置 60 秒的那回合直接結束；下次輪到等 15 秒才由 BOT 擲骰
+    function test_BotTakesOverOnNextTurn() public {
+        vm.warp(vm.getBlockTimestamp() + 60);
+        vm.prank(bob);
+        core.skipTurn(room);
+        assertEq(core.getPlayer(room, alice).lastDie1, 0, "idle turn just ends");
+
+        address[2] memory others = [bob, carol];
+        for (uint256 i; i < 2; i++) {
+            core.h_land(room, others[i], 0);
+            vm.prank(others[i]);
+            core.endTurn(room);
+        }
+        vm.warp(vm.getBlockTimestamp() + 14);
+        vm.prank(bob);
+        core.advanceIfReady(room, 2, 0);
+        assertEq(_currentIdx(), 0);
+
+        vm.warp(vm.getBlockTimestamp() + 1);
+        vm.expectEmit(address(core));
+        emit MonopolyCore.BotTurn(room, alice);
+        vm.prank(bob);
+        core.advanceIfReady(room, 2, 0);
+        assertGt(core.getPlayer(room, alice).lastDie1, 0, "bot rolled");
+        assertTrue(core.getPlayer(room, alice).away, "still a bot until she returns");
+        assertEq(_currentIdx(), 1);
+    }
+
+    /// @notice 操作過但滿 120 秒只跳過，BOT 不接手
+    function test_BotDoesNotPlayForActedPlayer() public {
+        core.h_land(room, alice, T1);
+        vm.prank(alice);
+        core.checkIn(room);
+        vm.warp(vm.getBlockTimestamp() + 120);
+        vm.prank(bob);
+        core.skipTurn(room);
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T1], address(0));
+        assertEq(_currentIdx(), 1);
+    }
+
+    function test_BotStopsWhenPlayerReturns() public {
+        vm.startPrank(alice);
+        core.leaveTable(room);
+        core.checkIn(room);
+        vm.stopPrank();
+        vm.warp(vm.getBlockTimestamp() + 15);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
+        core.skipTurn(room);
+    }
+
+    /// @notice 先用自己的碳權把黑煙壓到 25 以下，剩下的賣掉
+    function test_BotOffsetsWithOwnCarbonThenSellsRest() public {
+        core.h_land(room, alice, 0);
+        core.h_setSmoke(room, alice, 80);
+        core.h_giveCarbon(alice, 5);
+        uint256 gain = core.quoteSell(room, 0, 2);
+        _botPlaysAlice();
+        MonopolyCore.PlayerState memory p = core.getPlayer(room, alice);
+        assertEq(p.smoke, 5, "80 - 3 * 25");
+        assertEq(p.retired, 0, "offsetting is not net-zero progress");
+        assertEq(p.chips, 5_000 + gain);
+        assertEq(carbon.balanceOf(alice), 0);
+    }
+
+    function test_BotBuysMissingCarbon() public {
+        core.h_land(room, alice, 0);
+        core.h_setSmoke(room, alice, 60);
+        core.h_giveCarbon(alice, 1);
+        uint256 cost = core.quoteBuy(room, 0, 1);
+        _botPlaysAlice();
+        assertEq(core.getPlayer(room, alice).smoke, 10, "60 - 2 * 25");
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - cost);
+    }
+
+    /// @notice 門檻：24 不處理，25 就抵銷
+    function test_BotSmokeThreshold() public {
+        core.h_land(room, alice, 0);
+        uint256 snapshot = vm.snapshotState();
+        core.h_setSmoke(room, alice, 24);
+        _botPlaysAlice();
+        assertEq(core.getPlayer(room, alice).smoke, 24);
+        assertEq(core.getPlayer(room, alice).chips, 5_000);
+
+        vm.revertToState(snapshot);
+        core.h_setSmoke(room, alice, 25);
+        _botPlaysAlice();
+        assertEq(core.getPlayer(room, alice).smoke, 0);
+    }
+
+    /// @notice 錢不夠就買得起多少算多少；仍被鎖定時不擲骰，直接結束回合
+    function test_BotWithoutEnoughChips() public {
+        core.h_setSmoke(room, alice, 200);
+        core.h_setChips(room, alice, 250); // 只買得起 1 片（210）
+        _botPlaysAlice();
+        MonopolyCore.PlayerState memory p = core.getPlayer(room, alice);
+        assertEq(p.smoke, 175);
+        assertEq(p.chips, 40);
+        assertEq(p.lastDie1, 0, "still locked, no roll");
+        assertEq(_currentIdx(), 1);
+    }
+
+    function test_BotUpgradesOwnTile() public {
+        core.h_setTile(room, T1, alice, 1);
+        core.h_setSmoke(room, alice, 0);
+        core.h_land(room, alice, T1);
+        _botPlaysAlice();
+        (, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(levels[T1], 2);
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 400);
+    }
+
+    /// @notice 無主地買成商業地；買不起就不買
+    function test_BotBuysEmptyTileAsCommerce() public {
+        core.h_setSmoke(room, alice, 0);
+        core.h_land(room, alice, T1);
+        uint256 snapshot = vm.snapshotState();
+        core.h_setChips(room, alice, 800);
+        _botPlaysAlice();
+        (address[24] memory owners,, MonopolyCore.Spec[24] memory specs) = core.getBoard(room);
+        assertEq(owners[T1], alice);
+        assertEq(uint8(specs[T1]), uint8(MonopolyCore.Spec.Commerce));
+        assertEq(core.getPlayer(room, alice).chips, 0);
+
+        vm.revertToState(snapshot);
+        core.h_setChips(room, alice, 799);
+        _botPlaysAlice();
+        (owners,,) = core.getBoard(room);
+        assertEq(owners[T1], address(0));
+        assertEq(_currentIdx(), 1);
+    }
+
+    function test_BotDoesNotTakeOverOthersLand() public {
+        core.h_setTile(room, T1, bob, 1);
+        core.h_setSmoke(room, alice, 0);
+        core.h_land(room, alice, T1);
+        _botPlaysAlice();
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T1], bob);
+        assertEq(core.getPlayer(room, alice).chips, 5_000);
+    }
+
+    /// @notice BOT 可以獲勝，算原玩家獲勝，之後不再換人
+    function test_BotCanWin() public {
+        core.h_land(room, alice, 0);
+        core.h_setSmoke(room, alice, 0);
+        core.h_setChips(room, alice, 11_900);
+        core.h_giveCarbon(alice, 1);
+        _botPlaysAlice();
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, alice);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+        assertEq(_currentIdx(), 0);
+    }
+
+    function _finishRound() internal {
+        address[3] memory order = [alice, bob, carol];
+        for (uint256 i = _currentIdx(); i < 3; i++) {
+            core.h_land(room, order[i], 0);
+            if (core.getPlayer(room, order[i]).away) {
+                vm.warp(vm.getBlockTimestamp() + 15);
+                vm.prank(alice);
+                core.skipTurn(room);
+            } else {
+                vm.prank(order[i]);
+                core.endTurn(room);
+            }
+        }
+    }
+
+    /// @notice 離線且還沒投票的人，結算時算贊成；在他的回合之後才提出的法案也算
+    function test_BotVotesYes() public {
+        core.h_setRound(room, 3);
+        vm.prank(bob);
+        core.leaveTable(room);
+        vm.prank(carol);
+        core.leaveTable(room);
+        vm.startPrank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        dao.vote(id, false);
+        vm.stopPrank();
+        _finishRound();
+        (,,,, uint256 yes, uint256 no, bool executed) = dao.proposals(id);
+        assertEq(yes, 2);
+        assertEq(no, 1);
+        assertTrue(executed);
+        assertEq(core.getPlayer(room, alice).levyTurnsLeft, 3, "bill passed");
+    }
+
+    /// @notice 離開前已經投過票的人，維持自己的票
+    function test_BotKeepsVoteCastBeforeLeaving() public {
+        core.h_setRound(room, 3);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        vm.startPrank(bob);
+        dao.vote(id, false);
+        core.leaveTable(room);
+        vm.stopPrank();
+        _finishRound();
+        (,,,, uint256 yes, uint256 no,) = dao.proposals(id);
+        assertEq(yes, 0);
+        assertEq(no, 1);
+    }
+
+    /// @notice 不論玩家處於什麼狀態，BOT 回合都不會 revert（否則遊戲會卡住），gas 也低於前端的 GAS_LIMIT
+    function testFuzz_BotTurnAlwaysCompletes(
+        uint256 smoke,
+        uint256 chips,
+        uint256 leaves,
+        uint256 poolCarbon,
+        uint8 position,
+        bool rolled,
+        uint256 seed
+    ) public {
+        position = uint8(bound(position, 0, 23));
+        if (rolled) core.h_land(room, alice, position);
+        else core.h_setPosition(room, alice, position);
+        core.h_setSmoke(room, alice, bound(smoke, 0, 1_000));
+        core.h_setChips(room, alice, bound(chips, 0, 11_999));
+        core.h_giveCarbon(alice, bound(leaves, 0, 50));
+        poolCarbon = bound(poolCarbon, 1, 30);
+        core.h_setPool(room, 0, poolCarbon, 6_000);
+        core.h_setPool(room, 1, bound(poolCarbon, 1, 15), 3_000);
+        core.h_setTile(room, T1, alice, 1);
+        core.h_setTile(room, T5, bob, 3);
+        vm.prevrandao(bytes32(seed));
+        vm.prank(alice);
+        core.leaveTable(room);
+        vm.warp(vm.getBlockTimestamp() + 15);
+        vm.prank(bob);
+        uint256 gasBefore = gasleft();
+        core.skipTurn(room);
+        assertLt(gasBefore - gasleft(), 3_000_000);
+        assertTrue(_currentIdx() == 1 || core.roomStatus(room) == MonopolyCore.Status.Finished);
     }
 
     // ───────────── 閃電貸：原子性回滾 ─────────────

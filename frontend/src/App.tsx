@@ -565,7 +565,7 @@ function Players({ game }: { game: GameView }) {
           <div key={p.address} className={`player ${i === game.currentIdx ? "active" : ""}`}>
             <div>
               <span className="dot" style={{ background: PLAYER_COLORS[i] }} /> <b>{playerName(game, p.address)}</b>
-              {p.away && <span className="pill">📴 離線</span>}
+              {p.away && <span className="pill">🤖 BOT</span>}
             </div>
             <div title="松果／資本家勝利門檻（松果達到門檻立刻獲勝）">
               🌰 {p.chips.toLocaleString("en-US")}/{WIN_CHIPS.toLocaleString("en-US")}
@@ -638,7 +638,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
       <h3>{myTurn ? "👉 輪到你了" : "等待其他玩家…（仍可交易碳權、投票）"}</h3>
       {me.away && (
         <div className="toast bad">
-          你被標為離線，輪到你時只等 {AWAY_TIMEOUT} 秒。{" "}
+          你被標為離線，輪到你時 {AWAY_TIMEOUT} 秒後會由 BOT 代打。{" "}
           <button disabled={busy} onClick={() => act("回到遊戲", c("checkIn", [roomId]))}>
             👋 我回來了
           </button>
@@ -1030,6 +1030,7 @@ function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const power = 1n + me.retired;
   const d = (fn: string, args: unknown[]) => () => send({ ...dao, functionName: fn as never, args: args as never });
   const isCouncil = game.round % 3 === 0;
+  const bots = game.players.filter((p) => p.away).length;
   const nextCouncil = Math.ceil(game.round / 3) * 3 || 3;
 
   return (
@@ -1071,6 +1072,7 @@ function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
             </>
           )}
           <span className="muted small">所有玩家完成這一輪後，議會結果會自動執行</span>
+          {bots > 0 && <span className="muted small">（{bots} 位 BOT 還沒投的票，結算時算贊成）</span>}
         </div>
       )}
     </details>

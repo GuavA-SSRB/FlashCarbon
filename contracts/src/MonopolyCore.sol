@@ -21,7 +21,7 @@ contract MonopolyCore {
     uint256 public constant MAX_ROUNDS = 20;
     uint256 public constant TURN_TIMEOUT = 120; // 秒：這回合操作過的玩家，整回合的上限
     uint256 public constant IDLE_TIMEOUT = 60; // 秒：輪到自己卻一直沒操作，就標為離線並跳過
-    uint256 public constant AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這麼久
+    uint256 public constant AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這麼久，之後由 BOT 接手
     uint256 public constant START_CHIPS = 5_000;
     uint256 public constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
     uint256 public constant GO_SALARY = 1_000;
@@ -41,6 +41,7 @@ contract MonopolyCore {
     uint256 public constant SMOKE_PER_FLASH = 20; // 每次閃電貸
     uint256 public constant SMOKE_FACTORY = 20; // 踩到黑煙工廠
     uint256 public constant SMOKE_CUT_PER_RETIRE = 25; // 每銷毀 1 片碳權抵銷的黑煙
+    uint256 public constant BOT_SMOKE_TARGET = 25; // BOT 把黑煙壓到低於這個值
 
     uint256 public constant FLASH_RATE = 5; // %
     uint256 public constant FLASH_RATE_GROUP = 3; // % 集齊同色系（微電網共鳴）
@@ -204,6 +205,7 @@ contract MonopolyCore {
     event CarbonRetired(uint256 indexed roomId, address indexed player, uint256 amount, uint256 counted);
     event PlayerAway(uint256 indexed roomId, address indexed player);
     event PlayerBack(uint256 indexed roomId, address indexed player);
+    event BotTurn(uint256 indexed roomId, address indexed player);
     event TurnEnded(uint256 indexed roomId, address indexed player, bool skipped);
     event BillApplied(uint256 indexed roomId, uint8 bill, address target, uint256 amount);
     event GameFinished(uint256 indexed roomId, address indexed winner, WinType winType);
@@ -344,25 +346,30 @@ contract MonopolyCore {
         activeTurn(roomId)
         countsAsAction(roomId)
     {
+        uint256 smoke = states[roomId][msg.sender].smoke;
+        if (rooms[roomId].rolled) revert AlreadyRolled();
+        if (smoke > SMOKE_LOCK) revert SmokeLocked(smoke);
+        _roll(roomId, msg.sender);
+    }
+
+    function _roll(uint256 roomId, address who) internal {
         Room storage r = rooms[roomId];
-        PlayerState storage p = states[roomId][msg.sender];
-        if (r.rolled) revert AlreadyRolled();
-        if (p.smoke > SMOKE_LOCK) revert SmokeLocked(p.smoke);
+        PlayerState storage p = states[roomId][who];
         r.rolled = true;
 
         // 1) 保護區產出：生態地產碳權、商業地產松果
-        (uint256 produced, uint256 income) = yieldOf(roomId, msg.sender);
+        (uint256 produced, uint256 income) = yieldOf(roomId, who);
         if (produced > 0) {
-            carbon.mint(msg.sender, produced);
-            emit CarbonProduced(roomId, msg.sender, produced);
+            carbon.mint(who, produced);
+            emit CarbonProduced(roomId, who, produced);
         }
         if (income > 0) {
             p.chips += income;
-            emit CommerceIncome(roomId, msg.sender, income);
+            emit CommerceIncome(roomId, who, income);
         }
 
         // 2) 燃料：一定排放黑煙，只能事後銷毀碳權抵銷
-        _addSmoke(roomId, p, msg.sender, FUEL_SMOKE);
+        _addSmoke(roomId, p, who, FUEL_SMOKE);
 
         // 3) 擲骰（MVP：區塊亂數。驗證者理論上可影響，正式版請換 commit-reveal 或 Chainlink VRF）
         uint256 rnd = _random(roomId);
@@ -375,14 +382,14 @@ contract MonopolyCore {
         if (next >= BOARD_SIZE) {
             next -= BOARD_SIZE;
             p.chips += GO_SALARY;
-            emit PassedStart(roomId, msg.sender, GO_SALARY);
+            emit PassedStart(roomId, who, GO_SALARY);
         }
         p.position = uint8(next);
-        emit DiceRolled(roomId, msg.sender, d1, d2, uint8(next));
+        emit DiceRolled(roomId, who, d1, d2, uint8(next));
 
         // 4) 結算落點
-        _resolveTile(roomId, r, p, uint8(next), rnd >> 16);
-        _checkWin(roomId, r, msg.sender);
+        _resolveTile(roomId, r, p, who, uint8(next), rnd >> 16);
+        _checkWin(roomId, r, who);
     }
 
     // ───────────────────────── 買地與高價收購 ─────────────────────────
@@ -395,19 +402,23 @@ contract MonopolyCore {
         countsAsAction(roomId)
     {
         Room storage r = rooms[roomId];
-        PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
-        uint8 tile = p.position;
+        uint8 tile = states[roomId][msg.sender].position;
         (TileKind kind,, uint256 price) = tileInfo(tile);
         if (kind != TileKind.Property || r.owners[tile] != address(0)) revert NotForSale();
-        _spend(p, price);
-        r.owners[tile] = msg.sender;
+        _buyTile(roomId, msg.sender, tile, price, spec);
+    }
+
+    function _buyTile(uint256 roomId, address who, uint8 tile, uint256 price, Spec spec) internal {
+        Room storage r = rooms[roomId];
+        _spend(states[roomId][who], price);
+        r.owners[tile] = who;
         r.levels[tile] = 1;
         r.specs[tile] = spec;
         r.prices[tile] = price;
-        r.firstOwners[tile] = msg.sender;
+        r.firstOwners[tile] = who;
         r.buybacks[tile] = 0;
-        emit TileBought(roomId, msg.sender, tile, price, spec);
+        emit TileBought(roomId, who, tile, price, spec);
     }
 
     /// @notice 高價收購目前所在、別人的地：付「目前價值（含升級）× 120%」給地主，地主不能拒絕，不排黑煙。
@@ -456,17 +467,21 @@ contract MonopolyCore {
         countsAsAction(roomId)
     {
         Room storage r = rooms[roomId];
-        PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
         if (r.upgraded) revert AlreadyUpgraded();
-        uint8 tile = p.position;
+        uint8 tile = states[roomId][msg.sender].position;
         if (r.owners[tile] != msg.sender) revert NotOwner();
         if (r.levels[tile] >= 3) revert MaxLevel();
+        _upgrade(roomId, msg.sender, tile);
+    }
+
+    function _upgrade(uint256 roomId, address who, uint8 tile) internal {
+        Room storage r = rooms[roomId];
         uint256 cost = tileValue(roomId, tile) / 2;
-        _spend(p, cost);
+        _spend(states[roomId][who], cost);
         r.levels[tile] += 1;
         r.upgraded = true;
-        emit TileUpgraded(roomId, msg.sender, tile, r.levels[tile], cost);
+        emit TileUpgraded(roomId, who, tile, r.levels[tile], cost);
     }
 
     /// @notice 結束回合。被黑煙鎖定的玩家可以不擲骰直接結束。
@@ -498,9 +513,70 @@ contract MonopolyCore {
 
     function _skipTurn(uint256 roomId, Room storage r) internal {
         address who = r.players[r.currentIdx];
-        if (!r.acted) _markAway(roomId, who);
+        if (states[roomId][who].away) {
+            _botTurn(roomId, r, who);
+            return;
+        }
+        if (!r.acted) _markAway(roomId, who); // 這回合先直接結束，下次輪到才由 BOT 接手
         emit TurnEnded(roomId, who, true);
         _advanceTurn(roomId, r);
+    }
+
+    // ───────────────────────── BOT 代打 ─────────────────────────
+    /// @dev 替離線的玩家走完回合。固定策略走資本家路線：壓低黑煙、賣掉多的碳權、升級、買商業地；
+    ///      不用閃電貸、技能和高價收購。每一步都先確認做得到，不會讓整筆交易 revert 而卡住回合。
+    function _botTurn(uint256 roomId, Room storage r, address who) internal {
+        emit BotTurn(roomId, who);
+        PlayerState storage p = states[roomId][who];
+        _botOffsetSmoke(roomId, who);
+        if (!r.rolled && p.smoke <= SMOKE_LOCK) {
+            _roll(roomId, who);
+            if (r.status != Status.Playing) return; // 擲骰就分出勝負
+            _botOffsetSmoke(roomId, who);
+        }
+
+        uint256 spare = carbon.balanceOf(who);
+        if (spare > 0) {
+            _sell(roomId, poolOfTile(p.position), who, spare, 0);
+            _checkWin(roomId, r, who);
+            if (r.status != Status.Playing) return;
+        }
+
+        if (r.rolled) _botInvest(roomId, r, who);
+        emit TurnEnded(roomId, who, false);
+        _advanceTurn(roomId, r);
+    }
+
+    /// @dev 先用自己的碳權，不夠再向所在的交易所買；錢或池子不夠時，買得起多少算多少
+    function _botOffsetSmoke(uint256 roomId, address who) internal {
+        PlayerState storage p = states[roomId][who];
+        if (p.smoke < BOT_SMOKE_TARGET) return;
+        uint256 need = _divUp(p.smoke - BOT_SMOKE_TARGET + 1, SMOKE_CUT_PER_RETIRE);
+        uint256 have = carbon.balanceOf(who);
+        if (have < need) {
+            uint8 pool = poolOfTile(p.position);
+            uint256 available = pools[roomId][pool].carbon - 1; // 池子至少要留 1 片
+            uint256 amount = need - have;
+            if (amount > available) amount = available;
+            while (amount > 0 && quoteBuy(roomId, pool, amount) > p.chips) amount--;
+            if (amount > 0) _buy(roomId, pool, who, amount, p.chips);
+            have += amount;
+        }
+        uint256 used = have < need ? have : need;
+        if (used > 0) _retire(roomId, who, used);
+    }
+
+    /// @dev 停在自己的地就升級，停在無主地就買成商業地
+    function _botInvest(uint256 roomId, Room storage r, address who) internal {
+        PlayerState storage p = states[roomId][who];
+        uint8 tile = p.position;
+        (TileKind kind,, uint256 price) = tileInfo(tile);
+        if (kind != TileKind.Property) return;
+        if (r.owners[tile] == address(0)) {
+            if (p.chips >= price) _buyTile(roomId, who, tile, price, Spec.Commerce);
+        } else if (r.owners[tile] == who && r.levels[tile] < 3 && !r.upgraded) {
+            if (p.chips >= tileValue(roomId, tile) / 2) _upgrade(roomId, who, tile);
+        }
     }
 
     // ───────────────────────── 離線判斷 ─────────────────────────
@@ -636,8 +712,7 @@ contract MonopolyCore {
         onlyJoined(roomId)
         countsAsAction(roomId)
     {
-        PlayerState storage p = states[roomId][msg.sender];
-        _buy(roomId, poolOfTile(p.position), p, amount, maxCost);
+        _buy(roomId, poolOfTile(states[roomId][msg.sender].position), msg.sender, amount, maxCost);
     }
 
     /// @notice 賣碳權給所在半邊的交易所。minGain = 至少要拿到的松果（滑點保護），不到就 revert。
@@ -647,8 +722,7 @@ contract MonopolyCore {
         onlyJoined(roomId)
         countsAsAction(roomId)
     {
-        PlayerState storage p = states[roomId][msg.sender];
-        _sell(roomId, poolOfTile(p.position), p, amount, minGain);
+        _sell(roomId, poolOfTile(states[roomId][msg.sender].position), msg.sender, amount, minGain);
         _checkWin(roomId, rooms[roomId], msg.sender);
     }
 
@@ -663,15 +737,19 @@ contract MonopolyCore {
     {
         if (amount == 0) revert ZeroAmount();
         if (carbon.balanceOf(msg.sender) < amount) revert InsufficientCarbon();
-        carbon.retire(msg.sender, amount);
+        _retire(roomId, msg.sender, amount);
+    }
 
-        PlayerState storage p = states[roomId][msg.sender];
+    function _retire(uint256 roomId, address who, uint256 amount) internal {
+        carbon.retire(who, amount);
+
+        PlayerState storage p = states[roomId][who];
         uint256 offset = _divUp(p.smoke, SMOKE_CUT_PER_RETIRE);
         uint256 counted = amount > offset ? amount - offset : 0;
         uint256 cut = amount * SMOKE_CUT_PER_RETIRE;
         p.smoke = p.smoke > cut ? p.smoke - cut : 0;
         p.retired += counted;
-        emit CarbonRetired(roomId, msg.sender, amount, counted);
+        emit CarbonRetired(roomId, who, amount, counted);
     }
 
     /// @notice 在 pool 買 amount 片碳權要付多少松果（含手續費）
@@ -705,27 +783,27 @@ contract MonopolyCore {
         return pools[roomId][pool];
     }
 
-    function _buy(uint256 roomId, uint8 pool, PlayerState storage p, uint256 amount, uint256 maxCost) internal {
+    function _buy(uint256 roomId, uint8 pool, address who, uint256 amount, uint256 maxCost) internal {
         uint256 cost = quoteBuy(roomId, pool, amount);
         if (cost > maxCost) revert Slippage(maxCost, cost);
-        _spend(p, cost);
+        _spend(states[roomId][who], cost);
         Pool storage pl = pools[roomId][pool];
         pl.carbon -= amount;
         pl.chips += cost;
-        carbon.gameTransfer(address(this), msg.sender, amount);
-        emit CarbonTraded(roomId, msg.sender, pool, true, amount, cost);
+        carbon.gameTransfer(address(this), who, amount);
+        emit CarbonTraded(roomId, who, pool, true, amount, cost);
     }
 
-    function _sell(uint256 roomId, uint8 pool, PlayerState storage p, uint256 amount, uint256 minGain) internal {
+    function _sell(uint256 roomId, uint8 pool, address who, uint256 amount, uint256 minGain) internal {
         uint256 gain = quoteSell(roomId, pool, amount);
-        if (carbon.balanceOf(msg.sender) < amount) revert InsufficientCarbon();
+        if (carbon.balanceOf(who) < amount) revert InsufficientCarbon();
         if (gain < minGain) revert Slippage(minGain, gain);
-        carbon.gameTransfer(msg.sender, address(this), amount);
+        carbon.gameTransfer(who, address(this), amount);
         Pool storage pl = pools[roomId][pool];
         pl.carbon += amount;
         pl.chips -= gain;
-        p.chips += gain;
-        emit CarbonTraded(roomId, msg.sender, pool, false, amount, gain);
+        states[roomId][who].chips += gain;
+        emit CarbonTraded(roomId, who, pool, false, amount, gain);
     }
 
     // ───────────────────────── 碳權閃電貸 ─────────────────────────
@@ -756,8 +834,8 @@ contract MonopolyCore {
 
         for (uint256 i = 0; i < actions.length; i++) {
             CarbonAction calldata a = actions[i];
-            if (a.op == CarbonOp.Buy) _buy(roomId, a.pool, p, a.amount, a.limit);
-            else _sell(roomId, a.pool, p, a.amount, a.limit);
+            if (a.op == CarbonOp.Buy) _buy(roomId, a.pool, msg.sender, a.amount, a.limit);
+            else _sell(roomId, a.pool, msg.sender, a.amount, a.limit);
         }
 
         uint256 carbonAfter = carbon.balanceOf(msg.sender);
@@ -821,33 +899,38 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 內部工具 ─────────────────────────
-    function _resolveTile(uint256 roomId, Room storage r, PlayerState storage p, uint8 tile, uint256 rnd)
-        internal
-    {
+    function _resolveTile(
+        uint256 roomId,
+        Room storage r,
+        PlayerState storage p,
+        address who,
+        uint8 tile,
+        uint256 rnd
+    ) internal {
         (TileKind kind,,) = tileInfo(tile);
         if (kind == TileKind.Property) {
             address owner = r.owners[tile];
-            if (owner != address(0) && owner != msg.sender) {
+            if (owner != address(0) && owner != who) {
                 uint256 rent = rentOf(roomId, tile);
                 if (rent > p.chips) rent = p.chips; // MVP：付不出來就付光（尚未實作破產）
                 p.chips -= rent;
                 states[roomId][owner].chips += rent;
-                emit RentPaid(roomId, msg.sender, owner, rent);
+                emit RentPaid(roomId, who, owner, rent);
                 _checkWin(roomId, r, owner);
             }
         } else if (kind == TileKind.Factory) {
-            _addSmoke(roomId, p, msg.sender, SMOKE_FACTORY);
+            _addSmoke(roomId, p, who, SMOKE_FACTORY);
         } else if (kind == TileKind.CarbonTax) {
             uint256 tax = p.smoke * 10;
             if (tax > p.chips) tax = p.chips;
             p.chips -= tax;
-            emit RentPaid(roomId, msg.sender, address(0), tax);
+            emit RentPaid(roomId, who, address(0), tax);
         } else if (kind == TileKind.Chance) {
             uint8 card = uint8(rnd % 3);
             if (card == 0) p.chips += 800; // 綠色補助金
             else if (card == 1) p.chips = p.chips > 500 ? p.chips - 500 : 0; // 環境罰款
-            else _addSmoke(roomId, p, msg.sender, 15); // 工廠外洩
-            emit ChanceDrawn(roomId, msg.sender, card);
+            else _addSmoke(roomId, p, who, 15); // 工廠外洩
+            emit ChanceDrawn(roomId, who, card);
         }
     }
 

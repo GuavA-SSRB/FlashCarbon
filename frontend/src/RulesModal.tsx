@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
 import {
   AWAY_TIMEOUT,
+  BOT_SMOKE_TARGET,
   CARBON_FLASH_FEE,
   CARBON_TAX_PER_SMOKE,
   CHANCE,
@@ -107,7 +108,10 @@ function RulesContent() {
             每回合 {TURN_TIMEOUT} 秒，超時會自動換人。輪到你之後 {IDLE_TIMEOUT} 秒內沒有點任何按鈕或選單，會被標為離線並跳過。
           </li>
           <li>
-            遊戲中按「登出」或「回大廳」立刻算離線。離線的人輪到時只等 {AWAY_TIMEOUT} 秒；重新連線、按「我回來了」或做任何操作就恢復，座位和資產都會保留。
+            遊戲中按「登出」或「回大廳」立刻算離線。重新連線、按「我回來了」或做任何操作就恢復，座位和資產都會保留。
+          </li>
+          <li>
+            🤖 離線的人輪到時，{AWAY_TIMEOUT} 秒後由 BOT 代打：黑煙 {BOT_SMOKE_TARGET.toString()} 以上先用碳權抵銷（不夠就買），擲骰後賣掉剩下的碳權、升級自己的地、把無主地買成商業地。議會結算時，BOT 還沒投的票算贊成。BOT 獲勝算原玩家獲勝。
           </li>
           <li>
             格子：🏭 黑煙工廠 黑煙 +{SMOKE_FACTORY.toString()}；🧾 碳稅局 繳「黑煙 × {CARBON_TAX_PER_SMOKE.toString()}」松果；❓ 機會 +
