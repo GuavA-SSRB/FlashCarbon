@@ -1,6 +1,6 @@
 // 技能閃電貸的盈虧預覽：照 MonopolyCore.flashCombo / _useSkill 的順序模擬一次。
 // 改了合約的技能算法或順序，這裡要一起改，否則預覽會和上鏈結果不一致。
-import { SKILLS, TILES, tileValue } from "./board";
+import { SKILLS, TILES } from "./board";
 import {
   FLASH_MAX_BORROW,
   FLASH_RATE,
@@ -45,13 +45,14 @@ export interface FlashPreview {
   ok: boolean; // 預估會成功上鏈
   smokeBefore: bigint;
   smokeAfter: bigint;
-  board: { owners: string[]; levels: number[] }; // 技能做完之後的棋盤（用來決定下一個技能能選哪些地）
+  board: { owners: string[]; levels: number[]; prices: number[] }; // 技能做完之後的棋盤（用來決定下一個技能能選哪些地）
 }
 
 /// 模擬 flashCombo(borrow, slots)。只讀 game，不會改到它。
 export function previewFlashCombo(game: GameView, me: string, borrow: bigint, slots: SkillSlot[]): FlashPreview {
   const owners = [...game.owners] as string[];
   const levels = [...game.levels];
+  const prices = [...game.prices];
   const chips = new Map(game.players.map((p) => [p.address.toLowerCase(), p.chips]));
   const meKey = me.toLowerCase();
   const myChips = () => chips.get(meKey) ?? 0n;
@@ -91,7 +92,8 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
         error = `${no}：要選別人的地`;
         break;
       }
-      const cost = (BigInt(tileValue(TILES[t], levels[t])) * VAMPIRE.payPct) / 100n;
+      // 和合約 _changeHands 一致：付目前地價（不含升級投入）的 120%，成交價變成新的地價
+      const cost = (BigInt(prices[t]) * VAMPIRE.payPct) / 100n;
       if (myChips() < cost) {
         error = `${no}：松果不足，要付 ${fmt(cost)}，當下只有 ${fmt(myChips())}`;
         break;
@@ -99,6 +101,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       addChips(me, -cost);
       addChips(victim, cost);
       owners[t] = me;
+      prices[t] = Number(cost);
       if (levels[t] < MAX_LEVEL) levels[t] += 1;
       skillSmoke = VAMPIRE.smoke;
       label = `→ #${t} ${TILES[t].name}`;
@@ -114,6 +117,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       addChips(me, (BigInt(TILES[t].price) * RUG_PULL.payoutPct) / 100n);
       owners[t] = ZERO;
       levels[t] = 0;
+      prices[t] = 0;
       skillSmoke = RUG_PULL.smoke;
       label = `→ #${t} ${TILES[t].name}`;
     } else {
@@ -169,7 +173,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
     ok,
     smokeBefore,
     smokeAfter: smoke,
-    board: { owners, levels },
+    board: { owners, levels, prices },
   };
 }
 

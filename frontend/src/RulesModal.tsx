@@ -1,9 +1,8 @@
 // 遊戲內「📖 規則」按鈕與說明視窗。數字一律從常數讀，規則改了這裡會跟著變；
 // 文字敘述（不是數字的部分）改規則時要對照 README「目前實作的規則」和 HOW_TO_PLAY.md。
 import { useEffect, useState } from "react";
-import { BUY_VOTE_WINDOW, COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
+import { COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
 import {
-  BRIBE_COOLDOWN,
   CARBON_FLASH_FEE,
   CARBON_TAX_PER_SMOKE,
   CHANCE,
@@ -15,6 +14,7 @@ import {
   HEAVY_TAX_PCT,
   LEVY_PER_SMOKE,
   LEVY_TURNS,
+  MAX_BUYBACKS,
   MAX_LEVEL,
   MAX_ROUNDS,
   POOL_START,
@@ -24,6 +24,7 @@ import {
   SMOKE_PER_FLASH,
   START_CHIPS,
   START_SMOKE,
+  TAKEOVER_PCT,
   VOTE_EVERY,
   fmt,
 } from "./rules";
@@ -101,7 +102,7 @@ function RulesContent() {
           </li>
           <li>經過起點 +{fmt(GO_SALARY)} 松果。</li>
           <li>
-            每回合 {TURN_TIMEOUT} 秒，超時會自動換人；買地投票和賄選期間暫停倒數。
+            每回合 {TURN_TIMEOUT} 秒，超時會自動換人。
           </li>
           <li>
             格子：🏭 黑煙工廠 黑煙 +{SMOKE_FACTORY.toString()}；🧾 碳稅局 繳「黑煙 × {CARBON_TAX_PER_SMOKE.toString()}」松果；❓ 機會 +
@@ -111,14 +112,18 @@ function RulesContent() {
       </section>
 
       <section>
-        <h3>🗳️ 買地投票與黑煙賄選</h3>
+        <h3>🏗️ 買地與高價收購</h3>
         <ul>
-          <li>踩到空地要先選特化、按「申請」，其他所有玩家投票（{BUY_VOTE_WINDOW} 秒）。沒人反對（包含沒人投）就直接通過，付松果拿地。</li>
+          <li>踩到空地：選好特化，直接用基礎價買下，不用投票。</li>
           <li>
-            有人反對 → 進入賄選（{BUY_VOTE_WINDOW} 秒）：申請人可以開價「吸收你 N 點黑煙」，反對者收下就改投贊成，也可以拒絕。每人每{" "}
-            {BRIBE_COOLDOWN} 回合只能賄選一次。
+            踩到別人的地：照常付過路費，之後在這個回合可以用「目前地價 × {TAKEOVER_PCT.toString()}%」高價收購。地主不能拒絕，不排黑煙；等級和特化維持原本的。
           </li>
-          <li>仍有人反對時多數決：贊成比反對多才通過，平手不通過。沒有黑煙的人收買不了。</li>
+          <li>
+            地價隨易手上漲：買地時是基礎價，之後每次易手（高價收購、吸血鬼奪地）都變成成交價。過路費、升級費、下一次收購價都跟著漲。
+          </li>
+          <li>
+            限制炒地皮：原地主（第一個買下的人）每用高價收購買回一次算 1 次，滿 {MAX_BUYBACKS} 次後這塊地不能再被高價收購。吸血鬼不受限制、也不算次數；Rug Pull 清空後全部重設。
+          </li>
         </ul>
       </section>
 
@@ -132,7 +137,7 @@ function RulesContent() {
           <li>
             同色系 3 塊都是自己的、而且特化相同 → 這 3 塊產出 × {GROUP_BONUS}。
           </li>
-          <li>升級最高 {MAX_LEVEL} 級，每回合最多升一級，每次花目前價值的一半。過路費 = 基礎價 ÷ 5 × 等級，不分特化。</li>
+          <li>升級最高 {MAX_LEVEL} 級，每回合最多升一級，每次花目前價值（目前地價加上累計升級投入）的一半。過路費 = 目前地價 ÷ 5 × 等級，不分特化。</li>
         </ul>
       </section>
 

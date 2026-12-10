@@ -18,6 +18,8 @@ export const CARBON_FLASH_FEE = 2n; // %
 export const LEVY_PER_SMOKE = 5n;
 export const LEVY_TURNS = 3;
 export const BRIBE_COOLDOWN = 2;
+export const TAKEOVER_PCT = 120n; // 高價收購、吸血鬼奪地都付目前地價的 120%，成交價變成新的地價
+export const MAX_BUYBACKS = 2; // 原地主高價收購買回滿 2 次後，這塊地不能再被高價收購
 export const POOL_START = [
   { carbon: 30n, chips: 6_000n }, // FOREST_POOL_CARBON / FOREST_POOL_CHIPS
   { carbon: 15n, chips: 3_000n }, // CITY_POOL_CARBON / CITY_POOL_CHIPS
@@ -31,7 +33,7 @@ export const CHANCE = { grant: 800n, fine: 500n, leak: 15n }; // _resolveTile �
 export const SKILL_SLOTS = 2; // 一般技能槽；微電網共鳴 +1
 
 /// _useSkill 的數值
-export const VAMPIRE = { payPct: 120n, smoke: 40n };
+export const VAMPIRE = { payPct: TAKEOVER_PCT, smoke: 40n };
 export const RUG_PULL = { payoutPct: 150n, minLevel: 2, smoke: 30n };
 export const ROBIN_HOOD = { fee: 300n, taxPct: 10n, smoke: 30n };
 

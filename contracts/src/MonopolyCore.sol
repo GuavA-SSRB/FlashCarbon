@@ -9,7 +9,7 @@ interface IGreenDAO {
 
 /// @title 大總管樹精 MonopolyCore
 /// @notice FlashCarbon 碳權博弈大富翁的主合約：房間、回合、擲骰、買地、過路費、
-///         閃電貸組合技、碳權交易所（每個房間一個 x·y=k 池）、碳權閃電貸、碳債鎖定與勝利判定。
+///         高價收購、閃電貸組合技、碳權交易所（每個房間一個 x·y=k 池）、碳權閃電貸、碳債鎖定與勝利判定。
 /// @dev 松果資金 Chips 用合約內部帳本記錄（不是 ERC-20），省掉 approve 的麻煩；
 ///      碳權 cTON 是真正的 ERC-20（見 CarbonToken.sol）。
 ///      MVP 先把邏輯集中在一個合約，之後有時間再拆成 FlashVault / CarbonAMM 等模組。
@@ -59,7 +59,10 @@ contract MonopolyCore {
     uint256 public constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
     uint8 public constant LEVY_TURNS = 3; // 每位玩家接下來幾個自己的回合要繳
 
-    uint256 public constant BUY_VOTE_WINDOW = 30; // 秒：買地投票、賄選階段各自的時限
+    // 地價：買地時是基礎價，之後每次易手（高價收購、吸血鬼奪地）都變成成交價 = 目前地價 × 120%
+    uint256 public constant TAKEOVER_PCT = 120;
+    uint8 public constant MAX_BUYBACKS = 2; // 原地主高價收購買回滿 2 次後，這塊地不能再被高價收購
+
     uint256 public constant BRIBE_COOLDOWN = 2; // 每位申請人每 2 回合只能賄選一次
 
     // ───────────────────────── 資料結構 ─────────────────────────
@@ -92,20 +95,6 @@ contract MonopolyCore {
         RoundLimit // 20 回合到了，資金最多者獲勝
     }
 
-    enum BuyStatus {
-        None, // 這回合還沒申請
-        Voting, // 第一階段：所有人投票
-        Bribing, // 第二階段：有人反對 → 暫停，申請人可以賄賂反對者
-        Passed, // 通過，已買下
-        Rejected // 沒通過
-    }
-
-    enum Ballot {
-        None, // 沒投
-        Yes,
-        No
-    }
-
     /// @notice 保護區特化：買地時選定，之後不能更改
     enum Spec {
         Eco, // 生態：產碳權
@@ -136,17 +125,6 @@ contract MonopolyCore {
         uint256 chips;
     }
 
-    /// @notice 買地申請：每回合最多一次，其他玩家一人一票，最後贊成 > 反對才能付松果買下
-    struct BuyVote {
-        uint256 id; // 全域遞增編號，用來區分每一次申請的投票與賄賂
-        uint8 tile;
-        Spec spec; // 申請時選定的特化
-        BuyStatus status;
-        uint64 startedAt; // 目前這個階段（投票或賄選）的開始時間
-        uint8 yes;
-        uint8 no;
-    }
-
     struct PlayerState {
         bool joined;
         uint8 position;
@@ -169,7 +147,6 @@ contract MonopolyCore {
         bool upgraded; // 這回合已經升級過（每次停留最多升一級）
         uint16 round;
         uint64 turnStartedAt;
-        uint64 turnPausedAt;
         address winner;
         WinType winType;
         bool heavyTaxActive; // 紀錄用：DAO 曾通過重稅法案
@@ -177,6 +154,9 @@ contract MonopolyCore {
         address[24] owners;
         uint8[24] levels;
         Spec[24] specs;
+        uint256[24] prices; // 目前地價：買地時是基礎價，每次易手變成成交價；無主地是 0
+        address[24] firstOwners; // 原地主：第一個買下這塊地的人
+        uint8[24] buybacks; // 原地主用高價收購買回的次數
     }
 
     CarbonToken public immutable carbon;
@@ -187,11 +167,6 @@ contract MonopolyCore {
     mapping(uint256 => Room) internal rooms;
     mapping(uint256 => mapping(address => PlayerState)) internal states;
     uint256 private nonce;
-
-    uint256 public buyVoteCount;
-    mapping(uint256 => BuyVote) internal buyVotes; // roomId => 這回合的買地申請
-    mapping(uint256 => mapping(address => Ballot)) public ballots; // 申請編號 => 投票者 => 投了什麼
-    mapping(uint256 => mapping(address => uint256)) public bribeOffer; // 申請編號 => 反對者 => 申請人願意吸收的黑煙
 
     mapping(uint256 => Pool[2]) internal pools; // roomId => 這個房間的兩個碳權池（森林、城市）
     mapping(uint256 => mapping(address => uint16)) public carbonFlashRound; // roomId => 玩家 => 最近一次碳權閃電貸的回合
@@ -205,6 +180,10 @@ contract MonopolyCore {
     event DiceRolled(uint256 indexed roomId, address indexed player, uint8 d1, uint8 d2, uint8 newPosition);
     event PassedStart(uint256 indexed roomId, address indexed player, uint256 salary);
     event TileBought(uint256 indexed roomId, address indexed player, uint8 tile, uint256 price, Spec spec);
+    /// @param price 成交價，也是這塊地新的地價
+    event TileTakenOver(
+        uint256 indexed roomId, address indexed buyer, address indexed seller, uint8 tile, uint256 price, bool buyback
+    );
     event TileUpgraded(uint256 indexed roomId, address indexed player, uint8 tile, uint8 level);
     event RentPaid(uint256 indexed roomId, address indexed from, address indexed to, uint256 amount);
     event CarbonProduced(uint256 indexed roomId, address indexed player, uint256 amount);
@@ -223,20 +202,6 @@ contract MonopolyCore {
     event CarbonRetired(uint256 indexed roomId, address indexed player, uint256 amount, uint256 counted);
     event TurnEnded(uint256 indexed roomId, address indexed player, bool skipped);
     event BillApplied(uint256 indexed roomId, uint8 bill, address target, uint256 amount);
-    event BuyApplied(
-        uint256 indexed roomId, uint256 indexed voteId, address indexed applicant, uint8 tile, uint256 price, Spec spec
-    );
-    event BuyVoted(uint256 indexed roomId, uint256 indexed voteId, address indexed voter, bool support);
-    event BribeStageOpened(uint256 indexed roomId, uint256 indexed voteId, uint8 yes, uint8 no);
-    event BribeOffered(
-        uint256 indexed roomId, uint256 indexed voteId, address indexed voter, address applicant, uint256 smoke
-    );
-    /// @param smoke 實際從收賄者轉到申請人身上的黑煙
-    event BribeAccepted(
-        uint256 indexed roomId, uint256 indexed voteId, address indexed voter, address applicant, uint256 smoke
-    );
-    event BribeRejected(uint256 indexed roomId, uint256 indexed voteId, address indexed voter, address applicant);
-    event BuyResolved(uint256 indexed roomId, uint256 indexed voteId, bool passed, uint8 yes, uint8 no);
     event GameFinished(uint256 indexed roomId, address indexed winner, WinType winType);
 
     // ───────────────────────── 錯誤 ─────────────────────────
@@ -272,18 +237,9 @@ contract MonopolyCore {
     error BadPool(); // 交易所編號只能是 FOREST 或 CITY
     error CarbonChanged(uint256 before, uint256 afterwards); // 碳權閃電貸結束時碳權數量必須和開始時一樣
     error ZeroAmount();
-    error NoBuyVote(); // 目前沒有進行中的買地申請
-    error AlreadyApplied(); // 這回合已經申請過
-    error BuyVoteEnded(); // 這個階段的時間已過
-    error BuyVoteOpen(); // 還有人沒投，而且投票時間還沒到
-    error WrongBuyStage(); // 不是這個動作該發生的階段（例如投票階段還不能賄賂）
-    error NotObjector(); // 只能賄賂投反對的人
-    error AlreadyVoted();
-    error ApplicantCannotVote();
-    error TurnPaused();
     error TurnExpired();
-    error NoBribe(); // 沒有賄賂，或賄賂被申請人降價了
-    error BribeTooLarge(uint256 max); // 賄賂不能超過對方目前的黑煙
+    error NotTakeoverable(); // 高價收購只能收購所在格、別人的地
+    error BuybackLimit(); // 原地主已經買回 MAX_BUYBACKS 次，這塊地不能再被高價收購
 
     constructor(CarbonToken carbon_) {
         carbon = carbon_;
@@ -311,7 +267,6 @@ contract MonopolyCore {
 
     modifier activeTurn(uint256 roomId) {
         Room storage r = rooms[roomId];
-        if (r.turnPausedAt != 0) revert TurnPaused();
         if (block.timestamp >= r.turnStartedAt + TURN_TIMEOUT) revert TurnExpired();
         _;
     }
@@ -416,147 +371,61 @@ contract MonopolyCore {
         _checkWin(roomId, r, msg.sender);
     }
 
-    // ───────────────────────── 買地投票與黑煙賄選 ─────────────────────────
-    // 流程：
-    //   1. 踩到空地 → applyBuy 申請，其他所有玩家 voteBuy 投票（30 秒）
-    //   2. 申請人 resolveBuy：
-    //      - 沒有人反對 → 直接結算，不進入賄選
-    //      - 有人反對，而且申請人這 2 回合還沒賄選過 → 暫停，進入賄選階段（30 秒）
-    //   3. 賄選階段：申請人 offerBribe 向反對者開價；反對者 acceptBribe 收下，反對票就改成贊成；
-    //      或 rejectBribe 拒絕，開價清掉、維持反對，申請人可以在時間內重新開價
-    //   4. 申請人再按一次 resolveBuy：多數決，贊成 > 反對 才付松果買下
-    // 賄款是黑煙不是松果：申請人吸收收賄者的黑煙。收賄者甩掉碳債，申請人自己扛風險。
-
-    /// @notice 申請買下目前所在的空地，開放其他玩家投票。每回合只能申請一次。
+    // ───────────────────────── 買地與高價收購 ─────────────────────────
+    /// @notice 直接用基礎價買下目前所在的空地，不用投票。
     /// @param spec 買下後的特化（生態或商業），之後不能更改
-    function applyBuy(uint256 roomId, Spec spec) external onlyCurrent(roomId) activeTurn(roomId) returns (uint256 id) {
+    function buyTile(uint256 roomId, Spec spec) external onlyCurrent(roomId) activeTurn(roomId) {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
-        if (buyVotes[roomId].status != BuyStatus.None) revert AlreadyApplied();
         uint8 tile = p.position;
         (TileKind kind,, uint256 price) = tileInfo(tile);
         if (kind != TileKind.Property || r.owners[tile] != address(0)) revert NotForSale();
-        if (p.chips < price) revert InsufficientChips(price, p.chips);
-
-        id = ++buyVoteCount;
-        buyVotes[roomId] = BuyVote(id, tile, spec, BuyStatus.Voting, uint64(block.timestamp), 0, 0);
-        r.turnPausedAt = uint64(block.timestamp);
-        emit BuyApplied(roomId, id, msg.sender, tile, price, spec);
+        _spend(p, price);
+        r.owners[tile] = msg.sender;
+        r.levels[tile] = 1;
+        r.specs[tile] = spec;
+        r.prices[tile] = price;
+        r.firstOwners[tile] = msg.sender;
+        r.buybacks[tile] = 0;
+        emit TileBought(roomId, msg.sender, tile, price, spec);
     }
 
-    /// @notice 投票階段：投贊成或反對，每人一次
-    function voteBuy(uint256 roomId, bool support) external playing(roomId) onlyJoined(roomId) {
-        BuyVote storage v = _buyStage(roomId, BuyStatus.Voting);
+    /// @notice 高價收購目前所在、別人的地：付「目前地價 × 120%」給地主，地主不能拒絕，不排黑煙。
+    ///         等級與特化維持原本的，成交價變成這塊地新的地價。
+    ///         原地主買回自己的地每次算 1 次，滿 MAX_BUYBACKS 次後這塊地不能再被高價收購（吸血鬼不受限制）。
+    function takeoverTile(uint256 roomId) external onlyCurrent(roomId) activeTurn(roomId) {
         Room storage r = rooms[roomId];
-        if (r.players[r.currentIdx] == msg.sender) revert ApplicantCannotVote();
-        if (ballots[v.id][msg.sender] != Ballot.None) revert AlreadyVoted();
-        ballots[v.id][msg.sender] = support ? Ballot.Yes : Ballot.No;
-        if (support) v.yes += 1;
-        else v.no += 1;
-        emit BuyVoted(roomId, v.id, msg.sender, support);
+        PlayerState storage p = states[roomId][msg.sender];
+        if (!r.rolled) revert MustRollFirst();
+        if (p.smoke > SMOKE_LOCK) revert SmokeLocked(p.smoke); // 碳債鎖定：只能交易、銷毀碳權（含碳權閃電貸）或結束回合
+        uint8 tile = p.position;
+        address seller = r.owners[tile];
+        if (seller == address(0) || seller == msg.sender) revert NotTakeoverable();
+        if (r.buybacks[tile] >= MAX_BUYBACKS) revert BuybackLimit();
+        bool buyback = r.firstOwners[tile] == msg.sender;
+        if (buyback) r.buybacks[tile] += 1;
+        uint256 price = _changeHands(roomId, r, p, tile, seller);
+        emit TileTakenOver(roomId, msg.sender, seller, tile, price, buyback);
+        _checkWin(roomId, r, seller);
     }
 
-    /// @notice 賄選階段：向投反對的人開價，對方收下就改投贊成，申請人吸收他 `smoke` 點黑煙。
-    ///         同一階段可以重複呼叫來改價，也可以對好幾位反對者開價，都只算一次賄選。
-    function offerBribe(uint256 roomId, address voter, uint256 smoke) external onlyCurrent(roomId) {
-        BuyVote storage v = _buyStage(roomId, BuyStatus.Bribing);
-        if (ballots[v.id][voter] != Ballot.No) revert NotObjector();
-        if (smoke == 0) revert ZeroAmount();
-        uint256 max = states[roomId][voter].smoke;
-        if (smoke > max) revert BribeTooLarge(max);
-        states[roomId][msg.sender].lastBribeRound = rooms[roomId].round; // 開價就用掉這 2 回合的賄選次數
-        bribeOffer[v.id][voter] = smoke;
-        emit BribeOffered(roomId, v.id, voter, msg.sender, smoke);
-    }
-
-    /// @notice 反對者收下賄賂：反對票改成贊成、黑煙轉給申請人，兩件事在同一筆交易完成，
-    ///         所以收了就一定是同意，不可能收了還投反對。
-    /// @param minSmoke 你看到的開價；申請人在你送出前偷偷降價的話，交易會失敗
-    function acceptBribe(uint256 roomId, uint256 minSmoke) external playing(roomId) onlyJoined(roomId) {
-        BuyVote storage v = _buyStage(roomId, BuyStatus.Bribing);
-        if (ballots[v.id][msg.sender] != Ballot.No) revert NotObjector();
-        uint256 offer = bribeOffer[v.id][msg.sender];
-        if (offer == 0 || offer < minSmoke) revert NoBribe();
-
-        ballots[v.id][msg.sender] = Ballot.Yes;
-        v.no -= 1;
-        v.yes += 1;
-
-        PlayerState storage voter = states[roomId][msg.sender];
-        uint256 moved = offer < voter.smoke ? offer : voter.smoke; // 開價後對方可能自己銷毀碳權減了黑煙
-        voter.smoke -= moved;
-        Room storage r = rooms[roomId];
-        address applicant = r.players[r.currentIdx];
-        _addSmoke(roomId, states[roomId][applicant], applicant, moved);
-        emit BribeAccepted(roomId, v.id, msg.sender, applicant, moved);
-    }
-
-    /// @notice 反對者拒絕賄賂：清掉申請人給自己的開價，票維持反對、黑煙不動。
-    ///         申請人在賄選階段時間內可以再用 offerBribe 重新開價。
-    function rejectBribe(uint256 roomId) external playing(roomId) onlyJoined(roomId) {
-        BuyVote storage v = _buyStage(roomId, BuyStatus.Bribing);
-        if (ballots[v.id][msg.sender] != Ballot.No) revert NotObjector();
-        if (bribeOffer[v.id][msg.sender] == 0) revert NoBribe();
-
-        bribeOffer[v.id][msg.sender] = 0;
-        Room storage r = rooms[roomId];
-        emit BribeRejected(roomId, v.id, msg.sender, r.players[r.currentIdx]);
-    }
-
-    /// @notice 申請人結算目前的階段。
-    ///         投票階段：全員投完或 30 秒到才能結算（沒投的不計）；有人反對又能賄選 → 進入賄選階段。
-    ///         賄選階段：申請人隨時可以結算（例如反對者收賄之後，或放棄賄選）。
-    function resolveBuy(uint256 roomId) external onlyCurrent(roomId) {
-        Room storage r = rooms[roomId];
-        _resolveBuy(roomId, r, buyVotes[roomId]);
-    }
-
-    function _resolveBuy(uint256 roomId, Room storage r, BuyVote storage v) internal {
-        address applicant = r.players[r.currentIdx];
-        if (v.status == BuyStatus.Voting) {
-            bool allVoted = v.yes + v.no >= r.players.length - 1;
-            if (!allVoted && block.timestamp <= v.startedAt + BUY_VOTE_WINDOW) revert BuyVoteOpen();
-            if (v.no > 0 && canBribe(roomId, applicant)) {
-                v.status = BuyStatus.Bribing; // 有人反對 → 暫停，進入賄選
-                v.startedAt = uint64(block.timestamp);
-                emit BribeStageOpened(roomId, v.id, v.yes, v.no);
-                return;
-            }
-        } else if (v.status != BuyStatus.Bribing) {
-            revert NoBuyVote();
-        }
-
-        // 沒投票視同不反對：沒人反對（包含沒人投票）→ 通過；
-        // 有人反對 → 多數決，贊成 > 反對才通過，平手不通過
-        (,, uint256 price) = tileInfo(v.tile);
-        PlayerState storage buyer = states[roomId][applicant];
-        // 等待期間仍可交易；若松果已不足，申請失敗並恢復倒數。
-        bool passed = (v.no == 0 || v.yes > v.no) && r.owners[v.tile] == address(0) && buyer.chips >= price;
-        v.status = passed ? BuyStatus.Passed : BuyStatus.Rejected;
-        r.turnStartedAt += uint64(block.timestamp) - r.turnPausedAt;
-        r.turnPausedAt = 0;
-        if (passed) {
-            _spend(buyer, price);
-            r.owners[v.tile] = applicant;
-            r.levels[v.tile] = 1;
-            r.specs[v.tile] = v.spec;
-            emit TileBought(roomId, applicant, v.tile, price, v.spec);
-        }
-        emit BuyResolved(roomId, v.id, passed, v.yes, v.no);
+    /// @dev 易手（高價收購、吸血鬼奪地）：付目前地價的 120% 給地主，地價變成成交價
+    function _changeHands(uint256 roomId, Room storage r, PlayerState storage p, uint8 tile, address seller)
+        internal
+        returns (uint256 price)
+    {
+        price = (r.prices[tile] * TAKEOVER_PCT) / 100;
+        _spend(p, price);
+        states[roomId][seller].chips += price;
+        r.owners[tile] = msg.sender;
+        r.prices[tile] = price;
     }
 
     /// @notice 這位玩家現在能不能賄選（每 2 回合一次）
     function canBribe(uint256 roomId, address who) public view returns (bool) {
         uint16 last = states[roomId][who].lastBribeRound;
         return last == 0 || rooms[roomId].round >= last + BRIBE_COOLDOWN;
-    }
-
-    function _buyStage(uint256 roomId, BuyStatus stage) internal view returns (BuyVote storage v) {
-        v = buyVotes[roomId];
-        if (v.status == BuyStatus.None) revert NoBuyVote();
-        if (v.status != stage) revert WrongBuyStage();
-        if (block.timestamp > v.startedAt + BUY_VOTE_WINDOW) revert BuyVoteEnded();
     }
 
     /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）。每回合最多升一級。
@@ -568,7 +437,7 @@ contract MonopolyCore {
         uint8 tile = p.position;
         if (r.owners[tile] != msg.sender) revert NotOwner();
         if (r.levels[tile] >= 3) revert MaxLevel();
-        uint256 cost = tileValue(tile, r.levels[tile]) / 2;
+        uint256 cost = tileValue(roomId, tile) / 2;
         _spend(p, cost);
         r.levels[tile] += 1;
         r.upgraded = true;
@@ -586,32 +455,15 @@ contract MonopolyCore {
     /// @notice 回合滿 120 秒時，同房玩家可強制結束回合。
     function skipTurn(uint256 roomId) external playing(roomId) onlyJoined(roomId) {
         Room storage r = rooms[roomId];
-        if (r.turnPausedAt != 0) revert TurnPaused();
         if (block.timestamp < r.turnStartedAt + TURN_TIMEOUT) revert TimeoutNotReached();
         _skipTurn(roomId, r);
     }
 
-    /// @notice 自動處理到期回合或買地階段。多個分頁同時送出時，過期的請求不會改變狀態。
-    function advanceIfReady(
-        uint256 roomId,
-        uint16 round,
-        uint8 currentIdx,
-        uint256 voteId,
-        BuyStatus stage
-    ) external onlyJoined(roomId) {
+    /// @notice 自動處理到期回合。多個分頁同時送出時，過期的請求不會改變狀態。
+    function advanceIfReady(uint256 roomId, uint16 round, uint8 currentIdx) external onlyJoined(roomId) {
         Room storage r = rooms[roomId];
         if (r.status != Status.Playing || r.round != round || r.currentIdx != currentIdx) return;
-
-        BuyVote storage v = buyVotes[roomId];
-        if (v.id != voteId || v.status != stage) return;
-        if (r.turnPausedAt == 0) {
-            if (block.timestamp >= r.turnStartedAt + TURN_TIMEOUT) _skipTurn(roomId, r);
-        } else {
-            bool expired = block.timestamp > v.startedAt + BUY_VOTE_WINDOW;
-            bool allVoted = stage == BuyStatus.Voting && v.yes + v.no >= r.players.length - 1;
-            bool noObjectors = stage == BuyStatus.Bribing && v.no == 0;
-            if (expired || allVoted || noObjectors) _resolveBuy(roomId, r, v);
-        }
+        if (block.timestamp >= r.turnStartedAt + TURN_TIMEOUT) _skipTurn(roomId, r);
     }
 
     function _skipTurn(uint256 roomId, Room storage r) internal {
@@ -663,10 +515,7 @@ contract MonopolyCore {
             if (t >= BOARD_SIZE) revert BadTarget();
             address victim = r.owners[t];
             if (victim == address(0) || victim == msg.sender) revert BadTarget();
-            uint256 cost = (tileValue(t, r.levels[t]) * 120) / 100; // 付 120% 價值給原屋主當補償
-            _spend(p, cost);
-            states[roomId][victim].chips += cost;
-            r.owners[t] = msg.sender;
+            _changeHands(roomId, r, p, t, victim); // 付目前地價的 120% 給原屋主當補償，不計入原地主買回次數
             if (r.levels[t] < 3) r.levels[t] += 1;
             smoke = 40;
         } else if (a.skill == Skill.RugPull) {
@@ -677,6 +526,9 @@ contract MonopolyCore {
             p.chips += (base * 3) / 2;
             r.owners[t] = address(0);
             r.levels[t] = 0;
+            r.prices[t] = 0; // 清空後地價、原地主、買回次數都重設
+            r.firstOwners[t] = address(0);
+            r.buybacks[t] = 0;
             smoke = 30;
         } else {
             // RobinHood
@@ -892,7 +744,7 @@ contract MonopolyCore {
         if (kind == TileKind.Property) {
             address owner = r.owners[tile];
             if (owner != address(0) && owner != msg.sender) {
-                uint256 rent = rentOf(tile, r.levels[tile]);
+                uint256 rent = rentOf(roomId, tile);
                 if (rent > p.chips) rent = p.chips; // MVP：付不出來就付光（尚未實作破產）
                 p.chips -= rent;
                 states[roomId][owner].chips += rent;
@@ -920,7 +772,6 @@ contract MonopolyCore {
         if (r.status != Status.Playing) return; // 淨零勝利
         r.rolled = false;
         r.upgraded = false;
-        delete buyVotes[roomId]; // 清除已結算的買地申請
         r.turnStartedAt = uint64(block.timestamp);
         uint8 next = r.currentIdx + 1;
         if (next >= r.players.length) {
@@ -1075,19 +926,26 @@ contract MonopolyCore {
         return (TileKind.Property, group, price);
     }
 
-    /// @notice 地塊目前價值：基礎價加上累計升級金額，每次升級投入升級前價值的一半
-    function tileValue(uint8 tile, uint8 level) public pure returns (uint256) {
+    /// @notice 目前地價：買地時是基礎價，之後每次易手變成成交價；無主地回傳基礎價
+    function landPrice(uint256 roomId, uint8 tile) public view returns (uint256) {
+        uint256 price = rooms[roomId].prices[tile];
+        if (price > 0) return price;
         (,, uint256 base) = tileInfo(tile);
-        uint256 value = base;
+        return base;
+    }
+
+    /// @notice 地塊目前價值：目前地價加上累計升級金額，每次升級投入升級前價值的一半
+    function tileValue(uint256 roomId, uint8 tile) public view returns (uint256 value) {
+        value = landPrice(roomId, tile);
+        uint8 level = rooms[roomId].levels[tile];
         for (uint8 i = 1; i < level; i++) {
             value += value / 2;
         }
-        return value;
     }
 
-    function rentOf(uint8 tile, uint8 level) public pure returns (uint256) {
-        (,, uint256 base) = tileInfo(tile);
-        return (base / 5) * level;
+    /// @notice 過路費 = 目前地價 ÷ 5 × 等級
+    function rentOf(uint256 roomId, uint8 tile) public view returns (uint256) {
+        return (landPrice(roomId, tile) / 5) * rooms[roomId].levels[tile];
     }
 
     // ───────────────────────── 查詢（前端與 DAO 用） ─────────────────────────
@@ -1104,7 +962,6 @@ contract MonopolyCore {
             address winner,
             WinType winType,
             address[] memory players,
-            uint64 turnPausedAt,
             bool upgraded
         )
     {
@@ -1119,7 +976,6 @@ contract MonopolyCore {
             r.winner,
             r.winType,
             r.players,
-            r.turnPausedAt,
             r.upgraded
         );
     }
@@ -1133,12 +989,18 @@ contract MonopolyCore {
         return (r.owners, r.levels, r.specs);
     }
 
-    function getPlayer(uint256 roomId, address who) external view returns (PlayerState memory) {
-        return states[roomId][who];
+    /// @notice 每塊地的目前地價（無主地是 0）、原地主、原地主買回次數
+    function getLand(uint256 roomId)
+        external
+        view
+        returns (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks)
+    {
+        Room storage r = rooms[roomId];
+        return (r.prices, r.firstOwners, r.buybacks);
     }
 
-    function getBuyVote(uint256 roomId) external view returns (BuyVote memory) {
-        return buyVotes[roomId];
+    function getPlayer(uint256 roomId, address who) external view returns (PlayerState memory) {
+        return states[roomId][who];
     }
 
     function currentRound(uint256 roomId) external view returns (uint16) {

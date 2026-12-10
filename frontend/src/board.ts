@@ -1,5 +1,5 @@
 // 棋盤定義：和 MonopolyCore.tileInfo() 保持一致
-import { ROBIN_HOOD, RUG_PULL, VAMPIRE } from "./rules";
+import { ROBIN_HOOD, RUG_PULL, TAKEOVER_PCT, VAMPIRE } from "./rules";
 
 export type TileKind = "start" | "property" | "chance" | "factory" | "council" | "carbonTax";
 
@@ -81,20 +81,28 @@ export const SPECS = [
 export const ECO_YIELD = 2;
 export const COMMERCE_YIELD_PCT = 35;
 
-export const tileValue = (t: TileMeta, level: number) => {
-  let value = t.price;
+/// 目前地價：和 MonopolyCore.landPrice 一致。鏈上存的地價（getLand 的 prices）無主地是 0，這時用基礎價
+export const landPrice = (t: TileMeta, stored: number) => stored || t.price;
+
+/// 地塊目前價值：和 MonopolyCore.tileValue 一致，目前地價加上累計升級金額
+export const tileValue = (price: number, level: number) => {
+  let value = price;
   for (let i = 1; i < level; i++) {
     value += Math.floor(value / 2);
   }
   return value;
 };
-export const rentOf = (t: TileMeta, level: number) => (t.price / 5) * level;
+/// 易手價：和 MonopolyCore._changeHands 一致，高價收購與吸血鬼都付目前地價 × 120%（無條件捨去）
+export const takeoverPrice = (price: number) => Number((BigInt(price) * TAKEOVER_PCT) / 100n);
+
+/// 過路費：和 MonopolyCore.rentOf 一致，目前地價 ÷ 5 × 等級
+export const rentOf = (price: number, level: number) => Math.floor(price / 5) * level;
 
 export const SKILLS = [
   {
     id: 0,
     name: "吸血鬼攻擊",
-    desc: `付 ${VAMPIRE.payPct}% 價值給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
+    desc: `付目前地價 ${VAMPIRE.payPct}% 給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
     needsTarget: true,
   },
   {
@@ -112,6 +120,3 @@ export const SKILLS = [
 ];
 
 export const BILLS = ["對黑煙王徵收 25% 重稅", "全面碳稅：3 回合內每人回合結束時繳「黑煙 × 5」"];
-
-/// 買地申請的投票秒數，和 MonopolyCore.BUY_VOTE_WINDOW 一致
-export const BUY_VOTE_WINDOW = 30;

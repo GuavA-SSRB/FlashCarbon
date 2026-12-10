@@ -1,6 +1,7 @@
 // 技能閃電貸預覽的測試：情境和數字對照 contracts/test/FlashCarbon.t.sol 的同名測試。
 // 合約測試的結果改了（例如改了技能數值），這裡的預期也要一起改。
 import { describe, expect, it } from "vitest";
+import { TILES } from "./board";
 import { previewFlashCombo, validTargets, ZERO, type SkillSlot } from "./flashPreview";
 import { START_CHIPS, START_SMOKE } from "./rules";
 import type { GameView } from "./useGame";
@@ -20,20 +21,31 @@ const RUG_PULL = 1;
 const ROBIN_HOOD = 2;
 
 /// 和合約測試的 setUp 一樣：alice、bob、carol 三人，開局松果與黑煙，可以再用 h_ 風格的參數覆寫
-function game(opts: { chips?: Record<string, bigint>; smoke?: Record<string, bigint>; tiles?: [number, string, number][] } = {}) {
+function game(
+  opts: {
+    chips?: Record<string, bigint>;
+    smoke?: Record<string, bigint>;
+    tiles?: [number, string, number][];
+    prices?: Record<number, number>;
+  } = {},
+) {
   const owners: string[] = Array(24).fill(ZERO);
   const levels: number[] = Array(24).fill(0);
+  const prices: number[] = Array(24).fill(0);
+  // 和合約測試的 h_setTile 一樣：有地主時地價是基礎價，可以再用 opts.prices 覆寫（模擬易手過的地）
   for (const [t, owner, level] of opts.tiles ?? []) {
     owners[t] = owner;
     levels[t] = level;
+    prices[t] = TILES[t].price;
   }
+  for (const [t, price] of Object.entries(opts.prices ?? {})) prices[Number(t)] = price;
   const players = [alice, bob, carol].map((address) => ({
     address,
     chips: opts.chips?.[address] ?? START_CHIPS,
     smoke: opts.smoke?.[address] ?? START_SMOKE,
   }));
-  // 預覽只用到 players 的 address / chips / smoke，以及 owners、levels
-  return { players, owners, levels } as unknown as GameView;
+  // 預覽只用到 players 的 address / chips / smoke，以及 owners、levels、prices
+  return { players, owners, levels, prices } as unknown as GameView;
 }
 
 const act = (skill: number, target = 0): SkillSlot => ({ skill, target });
@@ -72,6 +84,19 @@ describe("previewFlashCombo：對照合約測試", () => {
     expect(pv.after).toBe(0n);
     expect(pv.board.owners[T5]).toBe(alice);
     expect(pv.board.owners[T1]).toBe(ZERO);
+  });
+
+  it("test_VampirePaysLandPriceAndRaisesIt：付目前地價（不含升級）的 120%，地價變成成交價", () => {
+    const pv = previewFlashCombo(game({ tiles: [[23, bob, 3]] }), alice, 0n, [act(VAMPIRE, 23)]);
+    expect(pv.ok).toBe(true);
+    expect(pv.after).toBe(5_000n - 2_160n);
+    expect(pv.board.levels[23]).toBe(3);
+    expect(pv.board.prices[23]).toBe(2_160);
+  });
+
+  it("易手過的地：吸血鬼付漲過的地價 × 120%", () => {
+    const pv = previewFlashCombo(game({ tiles: [[T5, bob, 1]], prices: { [T5]: 1_440 } }), alice, 0n, [act(VAMPIRE, T5)]);
+    expect(pv.after).toBe(5_000n - 1_728n);
   });
 
   it("test_RugPullRequiresLevel2：拆 1 級地不合法", () => {

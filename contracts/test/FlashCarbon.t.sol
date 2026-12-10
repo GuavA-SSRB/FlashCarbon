@@ -17,9 +17,19 @@ contract TestCore is MonopolyCore {
         rooms[roomId].upgraded = false; // 模擬新的一次停留
     }
 
+    /// @dev 和 buyTile 一樣：有地主時地價是基礎價、原地主是 owner
     function h_setTile(uint256 roomId, uint8 tile, address owner, uint8 level) external {
-        rooms[roomId].owners[tile] = owner;
-        rooms[roomId].levels[tile] = level;
+        Room storage r = rooms[roomId];
+        (,, uint256 base) = tileInfo(tile);
+        r.owners[tile] = owner;
+        r.levels[tile] = level;
+        r.prices[tile] = owner == address(0) ? 0 : base;
+        r.firstOwners[tile] = owner;
+        r.buybacks[tile] = 0;
+    }
+
+    function h_setPrice(uint256 roomId, uint8 tile, uint256 price) external {
+        rooms[roomId].prices[tile] = price;
     }
 
     function h_setChips(uint256 roomId, address who, uint256 v) external {
@@ -115,7 +125,7 @@ contract FlashCarbonTest is Test {
     // ───────────── 大廳與回合 ─────────────
 
     function test_StartState() public view {
-        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,,) = core.getRoom(room);
+        (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,) = core.getRoom(room);
         assertEq(host, alice);
         assertEq(uint8(st), uint8(MonopolyCore.Status.Playing));
         assertEq(round, 1);
@@ -203,7 +213,7 @@ contract FlashCarbonTest is Test {
             assertLt(g - gasleft(), 3_000_000, "gas under GAS_LIMIT");
             vm.stopPrank();
         }
-        (,,,, uint16 round,,,, address[] memory players,,) = core.getRoom(r);
+        (,,,, uint16 round,,,, address[] memory players,) = core.getRoom(r);
         assertEq(players.length, 6);
         assertEq(round, 2);
     }
@@ -219,23 +229,44 @@ contract FlashCarbonTest is Test {
         assertEq(core.currentRound(room), 2);
     }
 
+    /// @notice 踩到空地直接用基礎價買下，不用投票
     function test_BuyAndUpgradeTile() public {
         core.h_land(room, alice, T1);
-        vm.prank(alice);
-        core.applyBuy(room, MonopolyCore.Spec.Commerce);
-        vm.prank(bob);
-        core.voteBuy(room, true);
-        vm.prank(carol);
-        core.voteBuy(room, true);
         vm.startPrank(alice);
-        core.resolveBuy(room);
+        core.buyTile(room, MonopolyCore.Spec.Commerce);
         core.upgradeTile(room);
         vm.stopPrank();
         (address[24] memory owners, uint8[24] memory levels, MonopolyCore.Spec[24] memory specs) = core.getBoard(room);
         assertEq(owners[T1], alice);
         assertEq(levels[T1], 2);
-        assertEq(uint8(specs[T1]), uint8(MonopolyCore.Spec.Commerce), "spec chosen at apply time");
+        assertEq(uint8(specs[T1]), uint8(MonopolyCore.Spec.Commerce), "spec chosen when buying");
         assertEq(core.getPlayer(room, alice).chips, 5_000 - 800 - 400);
+        (uint256[24] memory prices, address[24] memory firstOwners,) = core.getLand(room);
+        assertEq(prices[T1], 800, "land price starts at base price");
+        assertEq(firstOwners[T1], alice);
+    }
+
+    function test_BuyTileRules() public {
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.MustRollFirst.selector));
+        core.buyTile(room, MonopolyCore.Spec.Eco);
+
+        core.h_land(room, alice, 3); // 機會格
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotForSale.selector));
+        core.buyTile(room, MonopolyCore.Spec.Eco);
+
+        core.h_setTile(room, T1, bob, 1);
+        core.h_land(room, alice, T1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotForSale.selector));
+        core.buyTile(room, MonopolyCore.Spec.Eco);
+
+        core.h_land(room, alice, T2);
+        core.h_setChips(room, alice, 799);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.InsufficientChips.selector, 800, 799));
+        core.buyTile(room, MonopolyCore.Spec.Eco);
     }
 
     /// @notice 六種基礎價都依目前價值計費，連續升級時同步累計價值。
@@ -252,15 +283,15 @@ contract FlashCarbonTest is Test {
             core.upgradeTile(room);
             uint256 first = base / 2;
             assertEq(core.getPlayer(room, alice).chips, 10_000 - first);
-            assertEq(core.tileValue(tile, 2), base + first);
+            assertEq(core.tileValue(room, tile), base + first);
             vm.stopPrank();
             core.h_land(room, alice, tile); // 每次停留最多升一級，模擬再次停在這格
             vm.startPrank(alice);
             core.upgradeTile(room);
             uint256 second = (base + first) / 2;
             assertEq(core.getPlayer(room, alice).chips, 10_000 - first - second);
-            assertEq(core.tileValue(tile, 3), base + first + second);
-            assertEq(core.rentOf(tile, 3), base / 5 * 3);
+            assertEq(core.tileValue(room, tile), base + first + second);
+            assertEq(core.rentOf(room, tile), base / 5 * 3);
             vm.stopPrank();
             core.h_land(room, alice, tile);
             vm.startPrank(alice);
@@ -290,11 +321,11 @@ contract FlashCarbonTest is Test {
         core.upgradeTile(room);
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.AlreadyUpgraded.selector));
         core.upgradeTile(room);
-        (,,,,,,,,,, bool upgraded) = core.getRoom(room);
+        (,,,,,,,,, bool upgraded) = core.getRoom(room);
         assertTrue(upgraded);
         core.endTurn(room);
         vm.stopPrank();
-        (,,,,,,,,,, upgraded) = core.getRoom(room);
+        (,,,,,,,,, upgraded) = core.getRoom(room);
         assertFalse(upgraded, "reset when the turn ends");
 
         core.h_land(room, bob, 0);
@@ -311,341 +342,220 @@ contract FlashCarbonTest is Test {
         assertEq(levels[T1], 3);
     }
 
-    function test_VampirePaysUpdatedLevelThreeValue() public {
+    /// @notice 吸血鬼付目前地價（不含升級）的 120%，付完後地價變成成交價，等級最高 3 級
+    function test_VampirePaysLandPriceAndRaisesIt() public {
         core.h_setTile(room, 23, bob, 3);
-        assertEq(core.tileValue(23, 3), 4_050);
+        assertEq(core.tileValue(room, 23), 4_050);
         vm.prank(alice);
         core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, 23));
-        assertEq(core.getPlayer(room, bob).chips, 5_000 + 4_860);
-        assertEq(core.getPlayer(room, alice).chips, 140);
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 2_160);
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 2_160);
         (address[24] memory owners, uint8[24] memory levels,) = core.getBoard(room);
         assertEq(owners[23], alice);
         assertEq(levels[23], 3);
+        (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(prices[23], 2_160);
+        assertEq(firstOwners[23], bob, "vampire does not change the first owner");
+        assertEq(buybacks[23], 0, "vampire does not count as a buyback");
+        assertEq(core.rentOf(room, 23), 2_160 / 5 * 3);
     }
 
-    // ───────────── 買地投票與黑煙賄選 ─────────────
+    // ───────────── 高價收購與地價 ─────────────
 
-    function _apply(uint8 tile) internal {
-        core.h_land(room, alice, tile);
+    /// @notice 踩到別人的地：付過路費，然後可以用目前地價 × 120% 收購，地主不能拒絕、不排黑煙，等級與特化不變
+    function test_TakeoverPaysPremiumKeepsLevelAndSpec() public {
+        core.h_setTile(room, T5, bob, 2);
+        core.h_setSpec(room, T5, MonopolyCore.Spec.Commerce);
+        core.h_land(room, alice, T5);
         vm.prank(alice);
-        core.applyBuy(room, MonopolyCore.Spec.Eco);
+        core.takeoverTile(room);
+
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 1_200);
+        assertEq(core.getPlayer(room, bob).chips, 5_000 + 1_200);
+        assertEq(core.getPlayer(room, alice).smoke, 30, "no smoke");
+        (address[24] memory owners, uint8[24] memory levels, MonopolyCore.Spec[24] memory specs) = core.getBoard(room);
+        assertEq(owners[T5], alice);
+        assertEq(levels[T5], 2, "takeover does not upgrade");
+        assertEq(uint8(specs[T5]), uint8(MonopolyCore.Spec.Commerce));
+        (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(prices[T5], 1_200, "land price becomes the deal price");
+        assertEq(firstOwners[T5], bob);
+        assertEq(buybacks[T5], 0);
     }
 
-    function _buyStatus() internal view returns (MonopolyCore.BuyStatus) {
-        return core.getBuyVote(room).status;
+    /// @notice 地價漲了，過路費、升級費、下一次收購價都跟著漲
+    function test_LandPriceDrivesRentUpgradeAndNextTakeover() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room); // 1000 → 1200
+        assertEq(core.rentOf(room, T5), 240);
+        assertEq(core.tileValue(room, T5), 1_200);
+
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.upgradeTile(room); // 升級費 = 1200 / 2
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 1_200 - 600);
+        assertEq(core.rentOf(room, T5), 480);
+        assertEq(core.tileValue(room, T5), 1_800);
+
+        // carol 收購：1200 × 120% = 1440（升級投入不算進地價），等級維持 2
+        _takeover(carol, T5);
+        assertEq(core.landPrice(room, T5), 1_440);
+        assertEq(core.rentOf(room, T5), 576);
+        assertEq(core.tileValue(room, T5), 2_160);
     }
 
-    /// @dev alice 申請 T1；bob 贊成、carol（黑煙 50）反對 → alice 結算後進入賄選階段
-    function _toBribeStage() internal {
-        core.h_setSmoke(room, carol, 50);
-        _apply(T1);
+    /// @notice 收購的價格：每次易手都是「目前地價 × 120%」，連續易手會複利上漲
+    function test_TakeoverPriceCompounds() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_setChips(room, alice, 20_000);
+        core.h_setChips(room, bob, 0);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room); // bob → alice：1200
+        _passTo(bob);
+        core.h_land(room, bob, T5);
+        core.h_setChips(room, bob, 20_000);
         vm.prank(bob);
-        core.voteBuy(room, true);
+        core.takeoverTile(room); // alice → bob：1440（bob 是原地主，買回第 1 次）
+        (uint256[24] memory prices,, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(prices[T5], 1_440);
+        assertEq(buybacks[T5], 1);
+    }
+
+    function test_TakeoverRules() public {
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.MustRollFirst.selector));
+        core.takeoverTile(room);
+
+        core.h_land(room, alice, T1); // 空地
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.takeoverTile(room);
+
+        core.h_setTile(room, T1, alice, 1); // 自己的地
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.takeoverTile(room);
+
+        core.h_setTile(room, T5, bob, 1);
+        core.h_land(room, alice, T5);
+        core.h_setChips(room, alice, 1_199);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.InsufficientChips.selector, 1_200, 1_199));
+        core.takeoverTile(room);
+
+        core.h_setChips(room, alice, 5_000);
+        core.h_setSmoke(room, alice, 101);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.SmokeLocked.selector, 101));
+        core.takeoverTile(room);
+
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotYourTurn.selector));
+        core.takeoverTile(room);
+    }
+
+    /// @notice 收購讓地主的松果達到門檻 → 地主立刻資本家勝利
+    function test_TakeoverCanMakeSellerWin() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_setChips(room, bob, 10_800);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, bob);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
+    /// @dev 把回合交給 who（中間的人直接結束回合）
+    function _passTo(address who) internal {
+        for (uint256 i = 0; i < 3; i++) {
+            (,, uint8 idx,,,,,, address[] memory ps,) = core.getRoom(room);
+            if (ps[idx] == who) return;
+            core.h_land(room, ps[idx], 0);
+            vm.prank(ps[idx]);
+            core.endTurn(room);
+        }
+    }
+
+    /// @dev who 站在 tile 上高價收購（先把三人的松果都重設成 5,000，避免地主收錢後觸發資本家勝利）
+    function _takeover(address who, uint8 tile) internal {
+        _passTo(who);
+        core.h_land(room, who, tile);
+        core.h_setChips(room, alice, 5_000);
+        core.h_setChips(room, bob, 5_000);
+        core.h_setChips(room, carol, 5_000);
+        vm.prank(who);
+        core.takeoverTile(room);
+    }
+
+    /// @notice 原地主買回滿 2 次後，這塊地不能再被任何人高價收購；別人收購不算次數
+    function test_BuybackLimit() public {
+        core.h_setTile(room, T5, bob, 1); // 原地主 bob
+        _takeover(carol, T5); // carol 收購，不算
+        _takeover(bob, T5); // bob 買回第 1 次
+        _takeover(alice, T5); // alice 收購，不算
+        _takeover(bob, T5); // bob 買回第 2 次
+        (uint256[24] memory prices,, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(buybacks[T5], 2);
+        assertEq(prices[T5], 2_073, "1000 x 1.2^4, rounded down each time");
+
+        _passTo(carol);
+        core.h_land(room, carol, T5);
         vm.prank(carol);
-        core.voteBuy(room, false);
-        vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BuybackLimit.selector));
+        core.takeoverTile(room);
     }
 
-    function test_AllAgreeSkipsBribeStage() public {
-        _apply(T1);
-        vm.prank(bob);
-        core.voteBuy(room, true);
-        vm.prank(carol);
-        core.voteBuy(room, true);
+    /// @notice 吸血鬼不受買回次數限制，也不計入次數
+    function test_VampireIgnoresBuybackLimit() public {
+        core.h_setTile(room, T5, bob, 1);
+        _takeover(carol, T5);
+        _takeover(bob, T5);
+        _takeover(carol, T5);
+        _takeover(bob, T5); // 買回滿 2 次
+        _passTo(alice);
         vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Passed));
-        assertEq(core.getPlayer(room, alice).lastBribeRound, 0, "no bribe used");
-    }
-
-    /// @notice 有人反對 → 暫停進入賄選；申請人不賄賂直接結算 → 照多數決（平手不通過）
-    function test_ObjectionPausesThenMajorityDecides() public {
-        _toBribeStage();
-
-        vm.prank(bob);
-        vm.expectRevert(MonopolyCore.WrongBuyStage.selector);
-        core.voteBuy(room, false); // 投票階段已經結束
-
-        vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, T5));
         (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T1], address(0));
-        assertEq(core.getPlayer(room, alice).chips, 5_000, "rejected: no chips spent");
-        assertEq(core.getPlayer(room, alice).lastBribeRound, 0, "no offer made, quota kept");
-
-        vm.prank(alice);
-        vm.expectRevert(MonopolyCore.AlreadyApplied.selector);
-        core.applyBuy(room, MonopolyCore.Spec.Eco);
+        assertEq(owners[T5], alice);
+        (,, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(buybacks[T5], 2);
     }
 
-    /// @notice 收賄 = 反對票改成贊成，黑煙從收賄者移到申請人身上
-    function test_BribeFlipsObjectorAndMovesSmoke() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 30);
-
-        vm.prank(carol);
-        core.acceptBribe(room, 30);
-        assertEq(core.getPlayer(room, carol).smoke, 20);
-        assertEq(core.getPlayer(room, alice).smoke, 30 + 30, "start 30 + absorbed 30");
-        assertEq(core.getBuyVote(room).yes, 2);
-        assertEq(core.getBuyVote(room).no, 0);
-
-        // 收了就不能再收、也不能改回反對
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.NotObjector.selector);
-        core.acceptBribe(room, 0);
-
-        vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Passed));
-        (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T1], alice);
-        assertEq(core.getPlayer(room, alice).chips, 5_000 - 800, "still pays chips for the land");
-        assertEq(core.getPlayer(room, alice).lastBribeRound, 1);
-    }
-
-    function test_CanOnlyBribeObjectors() public {
-        _toBribeStage();
-        core.h_setSmoke(room, bob, 50);
-        vm.prank(alice);
-        vm.expectRevert(MonopolyCore.NotObjector.selector);
-        core.offerBribe(room, bob, 10); // bob 投的是贊成
-    }
-
-    function test_NoBribeDuringVotingStage() public {
-        core.h_setSmoke(room, carol, 50);
-        _apply(T1);
-        vm.prank(carol);
-        core.voteBuy(room, false);
-        vm.prank(alice);
-        vm.expectRevert(MonopolyCore.WrongBuyStage.selector);
-        core.offerBribe(room, carol, 10);
-    }
-
-    /// @notice 每 2 回合只能賄選一次；額度用完時有人反對就直接多數決，不會暫停
-    function test_BribeCooldownTwoRounds() public {
-        core.h_setLastBribe(room, alice, 1);
-        assertFalse(core.canBribe(room, alice));
-        core.h_setRound(room, 2);
-        assertFalse(core.canBribe(room, alice));
-        core.h_setRound(room, 3);
-        assertTrue(core.canBribe(room, alice));
-
-        core.h_setRound(room, 2);
-        _apply(T1);
+    /// @notice Rug Pull 清空後，地價、原地主、買回次數都重設；下一個買的人用基礎價買、成為原地主
+    function test_RugPullResetsLand() public {
+        core.h_setTile(room, T1, bob, 2);
+        _takeover(carol, T1);
+        _takeover(bob, T1); // bob 買回第 1 次，地價 1152
+        _passTo(bob);
         vm.prank(bob);
-        core.voteBuy(room, true);
-        vm.prank(carol);
-        core.voteBuy(room, false);
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.RugPull, T1));
+        (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(prices[T1], 0);
+        assertEq(firstOwners[T1], address(0));
+        assertEq(buybacks[T1], 0);
+        assertEq(core.landPrice(room, T1), 800, "empty land shows base price");
+
+        _passTo(alice);
+        core.h_land(room, alice, T1);
         vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected), "no quota: straight to majority");
+        core.buyTile(room, MonopolyCore.Spec.Eco);
+        (prices, firstOwners,) = core.getLand(room);
+        assertEq(prices[T1], 800);
+        assertEq(firstOwners[T1], alice);
     }
 
-    function test_ResolveWaitsForAllVotesOrWindow() public {
-        _apply(T1);
-        vm.prank(bob);
-        core.voteBuy(room, true);
-
-        vm.prank(alice);
-        vm.expectRevert(MonopolyCore.BuyVoteOpen.selector);
-        core.resolveBuy(room);
-
-        // carol 沒投，時間到 → 只算已投的票：1 比 0，沒有人反對 → 直接通過
-        vm.warp(block.timestamp + 31);
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.BuyVoteEnded.selector);
-        core.voteBuy(room, false);
-
-        vm.prank(alice);
-        core.resolveBuy(room);
-        (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T1], alice);
+    /// @notice 過路費依目前地價計算
+    function test_RentUsesLandPrice() public {
+        core.h_setTile(room, T5, bob, 2);
+        core.h_setPrice(room, T5, 1_440);
+        assertEq(core.rentOf(room, T5), 288 * 2);
     }
 
-    /// @notice 時間到、沒有人投票 → 沒投票視同不反對，直接通過並付松果
-    function test_NoVotesMeansPassed() public {
-        _apply(T1);
-        vm.warp(block.timestamp + 31);
-        vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Passed));
-        (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T1], alice);
-        assertEq(core.getPlayer(room, alice).chips, 5_000 - 800, "pays chips for the land");
-        assertEq(core.getPlayer(room, alice).lastBribeRound, 0, "no bribe used");
-    }
-
-    function test_ApplicantCannotVote() public {
-        _apply(T1);
-        vm.prank(alice);
-        vm.expectRevert(MonopolyCore.ApplicantCannotVote.selector);
-        core.voteBuy(room, true);
-    }
-
-    function test_BribeCannotExceedObjectorSmoke() public {
-        _toBribeStage(); // carol 黑煙 50
-        vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BribeTooLarge.selector, 50));
-        core.offerBribe(room, carol, 51);
-    }
-
-    /// @notice 申請人在對方收賄前偷偷降價 → 對方的交易失敗，不會被騙
-    function test_AcceptBribeRevertsIfOfferLowered() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 30);
-        vm.prank(alice);
-        core.offerBribe(room, carol, 5);
-
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.NoBribe.selector);
-        core.acceptBribe(room, 30);
-    }
-
-    function _offerTo(address voter) internal view returns (uint256) {
-        return core.bribeOffer(core.getBuyVote(room).id, voter);
-    }
-
-    /// @notice 拒絕賄賂：開價清掉、票維持反對、黑煙不動
-    function test_RejectBribeKeepsObjection() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 30);
-
-        vm.prank(carol);
-        core.rejectBribe(room);
-        assertEq(_offerTo(carol), 0, "offer cleared");
-        assertEq(core.getBuyVote(room).yes, 1);
-        assertEq(core.getBuyVote(room).no, 1, "still objecting");
-        assertEq(core.getPlayer(room, carol).smoke, 50, "smoke unchanged");
-        assertEq(core.getPlayer(room, alice).smoke, 30, "smoke unchanged");
-
-        // 開價已清掉，不能再收
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.NoBribe.selector);
-        core.acceptBribe(room, 0);
-
-        vm.prank(alice);
-        core.resolveBuy(room); // 1 比 1 不通過
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
-    }
-
-    function test_CannotRejectWithoutOffer() public {
-        _toBribeStage();
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.NoBribe.selector);
-        core.rejectBribe(room);
-    }
-
-    function test_OnlyObjectorCanRejectBribe() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 30);
-        vm.prank(bob); // bob 投的是贊成
-        vm.expectRevert(MonopolyCore.NotObjector.selector);
-        core.rejectBribe(room);
-        vm.prank(alice); // 申請人也不能替對方拒絕
-        vm.expectRevert(MonopolyCore.NotObjector.selector);
-        core.rejectBribe(room);
-        assertEq(_offerTo(carol), 30, "offer untouched");
-    }
-
-    /// @notice 被拒絕後，申請人在賄選階段內可以重新開價，對方收下就改投贊成
-    function test_ReofferAfterReject() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 10);
-        vm.prank(carol);
-        core.rejectBribe(room);
-
-        vm.prank(alice);
-        core.offerBribe(room, carol, 40);
-        assertEq(_offerTo(carol), 40);
-
-        vm.prank(carol);
-        core.acceptBribe(room, 40);
-        assertEq(core.getBuyVote(room).no, 0);
-        vm.prank(alice);
-        core.resolveBuy(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Passed));
-    }
-
-    function test_CannotRejectAfterBribeStageEnds() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 30);
-        vm.warp(block.timestamp + 31);
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.BuyVoteEnded.selector);
-        core.rejectBribe(room);
-    }
-
-    function test_BribeStageTimesOut() public {
-        _toBribeStage();
-        vm.prank(alice);
-        core.offerBribe(room, carol, 30);
-        vm.warp(block.timestamp + 31);
-
-        vm.prank(carol);
-        vm.expectRevert(MonopolyCore.BuyVoteEnded.selector);
-        core.acceptBribe(room, 30);
-
-        vm.prank(alice);
-        core.resolveBuy(room); // 時間到了申請人還是可以結算：1 比 1 不通過
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
-    }
-
-    function test_BuyVotePausesTurnThroughBribing() public {
-        uint256 start = vm.getBlockTimestamp();
-        vm.warp(start + 110);
-        _apply(T1);
-        vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnPaused.selector));
-        core.endTurn(room);
-
-        vm.prank(bob);
-        core.voteBuy(room, false);
-        vm.prank(carol);
-        core.voteBuy(room, true);
-        uint256 id = core.getBuyVote(room).id;
-        vm.warp(start + 121);
-        vm.prank(carol);
-        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
-
-        vm.prank(bob);
-        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Bribing));
-
-        vm.warp(start + 152);
-        vm.prank(bob);
-        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Bribing);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.Rejected));
-
-        (,,,,, uint64 resumedStart,,,, uint64 pausedAt,) = core.getRoom(room);
-        assertEq(resumedStart, start + 42);
-        assertEq(pausedAt, 0);
-        vm.warp(start + 161);
-        vm.prank(alice);
-        core.endTurn(room);
-        assertEq(uint8(_buyStatus()), uint8(MonopolyCore.BuyStatus.None));
-    }
-
-    function test_AutoResolveBuyWhenVotersAreAbsent() public {
-        _apply(T1);
-        uint256 id = core.getBuyVote(room).id;
-        vm.warp(block.timestamp + 31);
-        vm.prank(bob);
-        core.advanceIfReady(room, 1, 0, id, MonopolyCore.BuyStatus.Voting);
-        (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T1], alice);
-        assertEq(core.getPlayer(room, alice).chips, 4_200);
-    }
+    // ───────────── 回合超時 ─────────────
 
     function test_SkipTurnAfterTimeout() public {
         uint256 start = vm.getBlockTimestamp();
@@ -654,8 +564,8 @@ contract FlashCarbonTest is Test {
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
         core.skipTurn(room);
         vm.prank(bob);
-        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
-        (,, uint8 idx,,,,,,,,) = core.getRoom(room);
+        core.advanceIfReady(room, 1, 0);
+        (,, uint8 idx,,,,,,,) = core.getRoom(room);
         assertEq(idx, 0);
 
         vm.warp(start + 120);
@@ -663,11 +573,11 @@ contract FlashCarbonTest is Test {
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnExpired.selector));
         core.rollDice(room);
         vm.prank(bob);
-        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
+        core.advanceIfReady(room, 1, 0);
         vm.warp(start + 240);
         vm.prank(carol);
-        core.advanceIfReady(room, 1, 0, 0, MonopolyCore.BuyStatus.None);
-        (,, idx,,,,,,,,) = core.getRoom(room);
+        core.advanceIfReady(room, 1, 0);
+        (,, idx,,,,,,,) = core.getRoom(room);
         assertEq(idx, 1);
     }
 
@@ -701,6 +611,7 @@ contract FlashCarbonTest is Test {
 
         (address[24] memory owners,,) = core.getBoard(room);
         assertEq(owners[T5], bob, "land must stay with bob");
+        assertEq(core.landPrice(room, T5), 1_000, "land price rolled back too");
         assertEq(core.getPlayer(room, alice).chips, 100);
         assertEq(core.getPlayer(room, alice).smoke, 30, "smoke also rolled back to start value");
     }
@@ -1111,7 +1022,7 @@ contract FlashCarbonTest is Test {
     }
 
     function _winType() internal view returns (MonopolyCore.WinType wt, address winner) {
-        (,,,,,, winner, wt,,,) = core.getRoom(room);
+        (,,,,,, winner, wt,,) = core.getRoom(room);
     }
 
     /// @dev 先把黑煙清成 0，讓銷毀的每一片都算淨零進度
@@ -1300,7 +1211,7 @@ contract FlashCarbonTest is Test {
         for (uint256 i; i < 3; i++) {
             vm.warp(vm.getBlockTimestamp() + 120);
             vm.prank(order[i]);
-            core.advanceIfReady(room, 3, uint8(i), 0, MonopolyCore.BuyStatus.None);
+            core.advanceIfReady(room, 3, uint8(i));
         }
         assertEq(core.currentRound(room), 4);
         assertEq(core.getPlayer(room, alice).levyTurnsLeft, 3);
