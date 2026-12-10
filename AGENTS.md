@@ -52,11 +52,13 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 - `carbonFlash` 結束時玩家的碳權數量必須和開始時一樣（`CarbonChanged`），它只能用來跨池套利；不要讓它變成繞過「一般買賣只能在所在半邊交易所」的後門。
 - 淨零勝利只在自己的回合結束時（`_settleTurnEnd`，含被跳過的回合）判定；資本家勝利在 `_checkWin` 隨時判定。新增會讓松果增加的行動時，記得呼叫 `_checkWin`。
 - 碳債鎖定（黑煙 > `SMOKE_LOCK`）時只能交易、銷毀碳權、用碳權閃電貸或結束回合；新增「目前玩家的主動行動」時，要決定是否也受鎖定限制。
+- 新增玩家的主動行動時，要加上 `countsAsAction`，否則正在操作的人會被當成離線。回合期限一律用 `turnDeadline`（離線 15 秒、沒操作 60 秒、操作過 120 秒），不要自己用 `turnStartedAt` 加秒數。
 - 合約之間的權限：`CarbonToken` 只聽 `MonopolyCore`（`setGame`），法案只能由 `GreenDAO` 呼叫（`NotDao`）。
 
 ## 前端慣例
 
 - 交易一律帶固定的 `GAS_LIMIT`（見 `chain.ts` 註解：擲骰結果會影響 gas，自動估算不準），不要改成自動估算。
+- `App.tsx` 送交易一律經過 `enqueue`（按鈕用 `act` 就會排隊）：背景的離線回報（`checkIn`、`leaveTable`）和玩家操作共用同一個錢包，同時送會搶 nonce。
 - 前端每秒輪詢鏈上狀態（`useGame.ts`），不要改成依賴 WebSocket 或事件訂閱。
 - 玩家私鑰由 `chain.ts` 的 `deriveKey`（合約地址＋房號＋綽號＋密碼）推導，存在 sessionStorage、以房號區分；不要改成 localStorage，否則同一個瀏覽器的分頁會共用錢包。沒有入座的分頁是觀戰，`myAddress()` 會是 `undefined`，讀鏈上資料時不能假設一定有玩家地址。
 - 綽號長度上限 `MAX_NICKNAME_BYTES` 前端（`chain.ts`）和合約要一致。
