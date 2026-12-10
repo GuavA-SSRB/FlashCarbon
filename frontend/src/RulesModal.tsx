@@ -102,7 +102,7 @@ function RulesContent() {
           </li>
           <li>經過起點 +{fmt(GO_SALARY)} 松果。</li>
           <li>
-            每回合 {TURN_TIMEOUT} 秒，超時會自動換人。
+            每回合 {TURN_TIMEOUT} 秒，超時會自動換人。房主可以按「⏸ 暫停」（Demo 用）：暫停中計時停住，大家都不能行動，只有議會投票照常；按「▶ 繼續」後回合剩餘時間接著算。
           </li>
           <li>
             格子：🏭 黑煙工廠 黑煙 +{SMOKE_FACTORY.toString()}；🧾 碳稅局 繳「黑煙 × {CARBON_TAX_PER_SMOKE.toString()}」松果；❓ 機會 +

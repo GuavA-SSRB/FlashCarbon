@@ -104,7 +104,7 @@ export default function App() {
     if (!ready || busy || sending.current || roomId === null || game?.status !== "Playing") return;
     if (!me || !game.players.some((p) => p.address === me)) return;
 
-    if (game.chainTime < game.turnStartedAt + TURN_TIMEOUT) return;
+    if (game.paused || game.clock < game.turnStartedAt + TURN_TIMEOUT) return; // 暫停中不自動跳過
 
     const key = [roomId, game.round, game.currentIdx].join(":");
     if (lastAutoAttempt.current?.key === key && Date.now() - lastAutoAttempt.current.at < 3000) return;
@@ -385,7 +385,7 @@ function Table(props: { game: GameView; roomId: bigint; busy: boolean; act: Act;
 
 function Board({ game, selected, onSelect }: { game: GameView; selected: number | null; onSelect: (t: number) => void }) {
   const cur = game.players[game.currentIdx];
-  const left = Math.max(0, game.turnStartedAt + TURN_TIMEOUT - game.chainTime);
+  const left = Math.max(0, game.turnStartedAt + TURN_TIMEOUT - game.clock); // 暫停中 clock 停住，秒數不會減少
 
   return (
     <div className="board">
@@ -441,8 +441,8 @@ function Board({ game, selected, onSelect }: { game: GameView; selected: number 
             <div className="dice">
               🎲 {cur.die1 || "-"} + {cur.die2 || "-"}
             </div>
-            <div className={left < 10 ? "timer warn" : "timer"}>
-              {left > 0 ? `⏱ ${left} 秒` : "⏱ 時間到，等待結算"}
+            <div className={left < 10 && !game.paused ? "timer warn" : "timer"}>
+              {game.paused ? `⏸ 遊戲暫停中（剩 ${left} 秒）` : left > 0 ? `⏱ ${left} 秒` : "⏱ 時間到，等待結算"}
             </div>
           </>
         )}
@@ -530,7 +530,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const [spec, setSpec] = useState(0);
   // 升級送出後到下次輪詢更新前，鏈上的 upgraded 還是舊的，先在前端記住這回合已升級
   const [upgradeSentTurn, setUpgradeSentTurn] = useState<string | null>(null);
-  const canAct = myTurn && game.chainTime < game.turnStartedAt + TURN_TIMEOUT;
+  const canAct = myTurn && !game.paused && game.clock < game.turnStartedAt + TURN_TIMEOUT;
 
   if (!me) return <div className="card">你在觀戰中（不是這個房間的玩家）。</div>;
 
@@ -559,178 +559,196 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   return (
     <div className="card actions">
       <h3>{myTurn ? "👉 輪到你了" : "等待其他玩家…（仍可交易碳權、投票）"}</h3>
-      {locked && (
-        <div className="toast bad">黑煙超過 {SMOKE_LOCK.toString()}，擲骰和技能組合技被鎖定！買入碳權並銷毀、用碳權閃電貸自救，或直接結束回合。</div>
-      )}
-
-      <div className="row">
-        <button disabled={busy || !canAct || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
-          🎲 擲骰
-        </button>
-        <span className="muted small">每次擲骰排放燃料黑煙 +{FUEL_SMOKE.toString()}</span>
-      </div>
-      <div className="row">
-        <select value={spec} onChange={(e) => setSpec(+e.target.value)} title={SPECS[spec].desc}>
-          {SPECS.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.icon} {x.name}
-            </option>
-          ))}
-        </select>
-        {othersLand ? (
-          <button
-            disabled={busy || !canTakeover}
-            title="付目前價值（地價加升級）120% 給地主，地主不能拒絕，不排黑煙；等級與特化維持原本的，地價漲 120%"
-            onClick={() => act("高價收購", c("takeoverTile", [roomId]))}
-          >
-            {buybackFull
-              ? "原地主已買回 2 次，不能再收購"
-              : `🤝 高價收購「${here.name}」$${takeoverPrice(herePrice, game.levels[me.position])}${game.firstOwners[me.position] === myAddress() ? "（買回）" : ""}`}
-          </button>
-        ) : (
-          <button disabled={busy || !canBuy} onClick={() => act("買地", c("buyTile", [roomId, spec]))}>
-            🏗️ 買下「{here.name}」{here.kind === "property" ? ` $${here.price}` : ""}
-          </button>
-        )}
-        {here.kind === "property" && (
-          <button
-            disabled={busy || !canUpgrade}
-            onClick={() =>
-              act("升級", async () => {
-                await c("upgradeTile", [roomId])();
-                setUpgradeSentTurn(turnKey);
-              })
-            }
-          >
-            {game.levels[me.position] >= 3
-              ? "已達最高等級"
-              : upgradedThisTurn
-                ? "本回合已升級"
-                : `升級 $${Math.floor(tileValue(herePrice, game.levels[me.position]) / 2)}`}
-          </button>
-        )}
-        <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>
-          結束回合
-        </button>
-      </div>
-
-      <details open={myTurn}>
-        <summary>⚡ 閃電貸精靈：借錢 + 技能組合（同一筆交易，還不出來就全部回滾）</summary>
+      {game.host === myAddress() && (
         <div className="row">
-          借款
-          <input value={borrow} onChange={(e) => setBorrow(e.target.value.replace(/\D/g, ""))} />
-          <span className="muted">
-            利息 {FLASH_RATE.toString()}%（集齊同色系 {FLASH_RATE_GROUP.toString()}%），上限 {fmt(FLASH_MAX_BORROW)}
-          </span>
+          {game.paused ? (
+            <button onClick={() => act("繼續遊戲", c("resumeGame", [roomId]))} disabled={busy}>
+              ▶ 繼續
+            </button>
+          ) : (
+            <button className="secondary" onClick={() => act("暫停遊戲", c("pauseGame", [roomId]))} disabled={busy}>
+              ⏸ 暫停
+            </button>
+          )}
+          <span className="muted small">房主專用：暫停時回合計時停住，大家都不能行動（議會投票除外）</span>
         </div>
-        {slots.map((s, i) => {
-          // 這個技能槽能合法選的地（照前面技能做完之後的棋盤），排在選單最前面
-          const valid = SKILLS[s.skill].needsTarget ? validTargets(game, me.address, borrowN, slots, i, s.skill) : [];
-          const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
-          const label = (id: number) =>
-            `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}` +
-            (s.skill === 0 && game.buybacks[id] >= MAX_BUYBACKS ? "🔒買回已滿" : "");
-          const pickSkill = (skill: number) => {
-            const v = validTargets(game, me.address, borrowN, slots, i, skill);
-            setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
-          };
-          return (
-            <div className="row" key={i}>
-              <select value={s.skill} onChange={(e) => pickSkill(+e.target.value)}>
-                {SKILLS.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.name}
-                  </option>
-                ))}
-              </select>
-              {SKILLS[s.skill].needsTarget && (
-                <select value={s.target} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, target: +e.target.value } : x)))}>
-                  {valid.length > 0 && (
-                    <optgroup label="✅ 可以選">
-                      {valid.map((id) => (
-                        <option key={id} value={id}>
-                          {label(id)}
+      )}
+      {game.paused && <div className="toast bad">⏸ 遊戲暫停中，等房主按「▶ 繼續」。議會仍可投票。</div>}
+      {/* 暫停中整區按鈕 disable；議會投票不受影響，放在外面 */}
+      <fieldset className="plain" disabled={game.paused}>
+        {locked && (
+          <div className="toast bad">黑煙超過 {SMOKE_LOCK.toString()}，擲骰和技能組合技被鎖定！買入碳權並銷毀、用碳權閃電貸自救，或直接結束回合。</div>
+        )}
+
+        <div className="row">
+          <button disabled={busy || !canAct || game.rolled || locked} onClick={() => act("擲骰", c("rollDice", [roomId]))}>
+            🎲 擲骰
+          </button>
+          <span className="muted small">每次擲骰排放燃料黑煙 +{FUEL_SMOKE.toString()}</span>
+        </div>
+        <div className="row">
+          <select value={spec} onChange={(e) => setSpec(+e.target.value)} title={SPECS[spec].desc}>
+            {SPECS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.icon} {x.name}
+              </option>
+            ))}
+          </select>
+          {othersLand ? (
+            <button
+              disabled={busy || !canTakeover}
+              title="付目前價值（地價加升級）120% 給地主，地主不能拒絕，不排黑煙；等級與特化維持原本的，地價漲 120%"
+              onClick={() => act("高價收購", c("takeoverTile", [roomId]))}
+            >
+              {buybackFull
+                ? "原地主已買回 2 次，不能再收購"
+                : `🤝 高價收購「${here.name}」$${takeoverPrice(herePrice, game.levels[me.position])}${game.firstOwners[me.position] === myAddress() ? "（買回）" : ""}`}
+            </button>
+          ) : (
+            <button disabled={busy || !canBuy} onClick={() => act("買地", c("buyTile", [roomId, spec]))}>
+              🏗️ 買下「{here.name}」{here.kind === "property" ? ` $${here.price}` : ""}
+            </button>
+          )}
+          {here.kind === "property" && (
+            <button
+              disabled={busy || !canUpgrade}
+              onClick={() =>
+                act("升級", async () => {
+                  await c("upgradeTile", [roomId])();
+                  setUpgradeSentTurn(turnKey);
+                })
+              }
+            >
+              {game.levels[me.position] >= 3
+                ? "已達最高等級"
+                : upgradedThisTurn
+                  ? "本回合已升級"
+                  : `升級 $${Math.floor(tileValue(herePrice, game.levels[me.position]) / 2)}`}
+            </button>
+          )}
+          <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", c("endTurn", [roomId]))}>
+            結束回合
+          </button>
+        </div>
+
+        <details open={myTurn}>
+          <summary>⚡ 閃電貸精靈：借錢 + 技能組合（同一筆交易，還不出來就全部回滾）</summary>
+          <div className="row">
+            借款
+            <input value={borrow} onChange={(e) => setBorrow(e.target.value.replace(/\D/g, ""))} />
+            <span className="muted">
+              利息 {FLASH_RATE.toString()}%（集齊同色系 {FLASH_RATE_GROUP.toString()}%），上限 {fmt(FLASH_MAX_BORROW)}
+            </span>
+          </div>
+          {slots.map((s, i) => {
+            // 這個技能槽能合法選的地（照前面技能做完之後的棋盤），排在選單最前面
+            const valid = SKILLS[s.skill].needsTarget ? validTargets(game, me.address, borrowN, slots, i, s.skill) : [];
+            const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
+            const label = (id: number) =>
+              `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}` +
+              (s.skill === 0 && game.buybacks[id] >= MAX_BUYBACKS ? "🔒買回已滿" : "");
+            const pickSkill = (skill: number) => {
+              const v = validTargets(game, me.address, borrowN, slots, i, skill);
+              setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
+            };
+            return (
+              <div className="row" key={i}>
+                <select value={s.skill} onChange={(e) => pickSkill(+e.target.value)}>
+                  {SKILLS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.name}
+                    </option>
+                  ))}
+                </select>
+                {SKILLS[s.skill].needsTarget && (
+                  <select value={s.target} onChange={(e) => setSlots(slots.map((x, j) => (j === i ? { ...x, target: +e.target.value } : x)))}>
+                    {valid.length > 0 && (
+                      <optgroup label="✅ 可以選">
+                        {valid.map((id) => (
+                          <option key={id} value={id}>
+                            {label(id)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="目前不合法">
+                      {others.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {label(t.id)}
                         </option>
                       ))}
                     </optgroup>
-                  )}
-                  <optgroup label="目前不合法">
-                    {others.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {label(t.id)}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              )}
-              {SKILLS[s.skill].needsTarget && valid.length === 0 && (
-                <span className="muted small">
-                  {s.skill === 0 ? "場上沒有別人的地可以搶（買回滿 2 次的地已鎖定）" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
-                </span>
-              )}
-              <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
-                ✕
+                  </select>
+                )}
+                {SKILLS[s.skill].needsTarget && valid.length === 0 && (
+                  <span className="muted small">
+                    {s.skill === 0 ? "場上沒有別人的地可以搶（買回滿 2 次的地已鎖定）" : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`}
+                  </span>
+                )}
+                <button className="link" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
+                  ✕
+                </button>
+              </div>
+            );
+          })}
+          <div className="muted small">{slots.map((s) => SKILLS[s.skill].desc).join("；")}</div>
+          <FlashComboPreview game={game} me={me} borrow={BigInt(borrow || "0")} slots={slots} />
+          <div className="row">
+            {slots.length < 3 && (
+              <button
+                className="secondary"
+                onClick={() =>
+                  setSlots([...slots, { skill: 0, target: validTargets(game, me.address, borrowN, slots, slots.length, 0)[0] ?? 1 }])
+                }
+              >
+                ＋ 技能槽
               </button>
-            </div>
-          );
-        })}
-        <div className="muted small">{slots.map((s) => SKILLS[s.skill].desc).join("；")}</div>
-        <FlashComboPreview game={game} me={me} borrow={BigInt(borrow || "0")} slots={slots} />
-        <div className="row">
-          {slots.length < 3 && (
+            )}
             <button
-              className="secondary"
+              disabled={busy || !canAct || locked}
               onClick={() =>
-                setSlots([...slots, { skill: 0, target: validTargets(game, me.address, borrowN, slots, slots.length, 0)[0] ?? 1 }])
+                act(
+                  "閃電貸組合技",
+                  c("flashCombo", [roomId, BigInt(borrow || "0"), slots.map((s) => ({ skill: s.skill, target: s.target }))]),
+                )
               }
             >
-              ＋ 技能槽
+              ⚡ 發動
             </button>
-          )}
-          <button
-            disabled={busy || !canAct || locked}
-            onClick={() =>
-              act(
-                "閃電貸組合技",
-                c("flashCombo", [roomId, BigInt(borrow || "0"), slots.map((s) => ({ skill: s.skill, target: s.target }))]),
-              )
-            }
-          >
-            ⚡ 發動
-          </button>
-        </div>
-      </details>
+          </div>
+        </details>
 
-      <details open>
-        <summary>
-          {POOLS[myPool].icon} 碳權交易所：你在{POOLS[myPool].name}這半邊（現價約 {poolPrice(game.pools[myPool])}）
-        </summary>
-        <div className="muted small">
-          {POOLS.map((x) => `${x.icon}${x.name} ${poolPrice(game.pools[x.id])}（${game.pools[x.id].carbon} 片 / ${game.pools[x.id].chips} 松果）`).join("｜")}
-        </div>
-        <div className="row">
-          數量
-          <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />
-          <button disabled={busy || buyQ === undefined} onClick={() => act("買入碳權", c("buyCarbon", [roomId, n, maxIn(buyQ!)]))}>
-            買入{buyQ !== undefined ? `（約 ${buyQ}）` : ""}
-          </button>
-          <button disabled={busy || sellQ === undefined} onClick={() => act("賣出碳權", c("sellCarbon", [roomId, n, minOut(sellQ!)]))}>
-            賣出{sellQ !== undefined ? `（約 ${sellQ}）` : ""}
-          </button>
-          <button
-            disabled={busy || n === 0n}
-            title={`前 ${retirePreview.offset} 片抵銷黑煙，${retirePreview.counted} 片算淨零進度`}
-            onClick={() => act("銷毀碳權", c("retireCarbon", [roomId, n]))}
-          >
-            🌱 永久銷毀 Retire（進度 +{retirePreview.counted.toString()}）
-          </button>
-        </div>
-        <div className="muted small">
-          只能在你所在半邊棋盤的交易所買賣（第 0～11 格森林、12～23 格城市）。買越多越貴、賣越多越便宜；手續費 1% 留在池子裡。送出時容許 2% 滑點。銷毀每片抵 {SMOKE_CUT.toString()} 黑煙，沒有補貼；要先抵掉身上的黑煙，多出來的片數才算淨零進度。
-        </div>
-      </details>
+        <details open>
+          <summary>
+            {POOLS[myPool].icon} 碳權交易所：你在{POOLS[myPool].name}這半邊（現價約 {poolPrice(game.pools[myPool])}）
+          </summary>
+          <div className="muted small">
+            {POOLS.map((x) => `${x.icon}${x.name} ${poolPrice(game.pools[x.id])}（${game.pools[x.id].carbon} 片 / ${game.pools[x.id].chips} 松果）`).join("｜")}
+          </div>
+          <div className="row">
+            數量
+            <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />
+            <button disabled={busy || buyQ === undefined} onClick={() => act("買入碳權", c("buyCarbon", [roomId, n, maxIn(buyQ!)]))}>
+              買入{buyQ !== undefined ? `（約 ${buyQ}）` : ""}
+            </button>
+            <button disabled={busy || sellQ === undefined} onClick={() => act("賣出碳權", c("sellCarbon", [roomId, n, minOut(sellQ!)]))}>
+              賣出{sellQ !== undefined ? `（約 ${sellQ}）` : ""}
+            </button>
+            <button
+              disabled={busy || n === 0n}
+              title={`前 ${retirePreview.offset} 片抵銷黑煙，${retirePreview.counted} 片算淨零進度`}
+              onClick={() => act("銷毀碳權", c("retireCarbon", [roomId, n]))}
+            >
+              🌱 永久銷毀 Retire（進度 +{retirePreview.counted.toString()}）
+            </button>
+          </div>
+          <div className="muted small">
+            只能在你所在半邊棋盤的交易所買賣（第 0～11 格森林、12～23 格城市）。買越多越貴、賣越多越便宜；手續費 1% 留在池子裡。送出時容許 2% 滑點。銷毀每片抵 {SMOKE_CUT.toString()} 黑煙，沒有補貼；要先抵掉身上的黑煙，多出來的片數才算淨零進度。
+          </div>
+        </details>
 
-      <CarbonFlashPanel game={game} me={me} roomId={roomId} busy={busy} act={act} />
+        <CarbonFlashPanel game={game} me={me} roomId={roomId} busy={busy} act={act} />
+      </fieldset>
 
       <Council game={game} roomId={roomId} busy={busy} act={act} />
     </div>
