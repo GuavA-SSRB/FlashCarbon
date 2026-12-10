@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import { addresses, carbon, core, dao, myAddress, publicClient } from "./chain";
+import { balanceNotes, touchesChips, ZERO, type Balances } from "./balanceLog";
 import { BILLS, BUY_VOTE_WINDOW, POOLS, SKILLS, SPECS, TILES } from "./board";
 
 export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
@@ -136,7 +137,6 @@ export interface LogLine {
   text: string;
 }
 
-const ZERO = "0x0000000000000000000000000000000000000000";
 
 async function readProposal(roomId: bigint, round: number): Promise<ProposalView | undefined> {
   if (round <= 0) return undefined;
@@ -258,6 +258,44 @@ async function loadGame(roomId: bigint): Promise<GameView> {
   };
 }
 
+const LOG_LIMIT = 200; // 遊戲紀錄最多保留幾行
+
+async function chipsAt(roomId: bigint, players: readonly Address[], blockNumber: bigint): Promise<Balances> {
+  const rows = await Promise.all(
+    players.map((a) => publicClient.readContract({ ...core, blockNumber, functionName: "getPlayer", args: [roomId, a] })),
+  );
+  return new Map(players.map((a, i) => [a.toLowerCase(), rows[i].chips]));
+}
+
+/// 遊戲紀錄的餘額變化：有動到松果的區塊，讀前一個區塊和這個區塊的松果，交給 balanceNotes 對帳。
+/// 回傳 `${blockNumber}-${logIndex}` → 要接在描述後面的文字
+async function balanceNotesOf(
+  roomId: bigint,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  logs: readonly { blockNumber: bigint | null; logIndex: number | null; eventName: string; args: any }[],
+  g: GameView,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const players = g.players.map((p) => p.address);
+  const blocks = new Map<bigint, typeof logs[number][]>();
+  for (const l of logs) {
+    if (l.blockNumber === null) continue;
+    const list = blocks.get(l.blockNumber) ?? [];
+    list.push(l);
+    blocks.set(l.blockNumber, list);
+  }
+  // 一個區塊一個區塊讀，避免剛進房時一次送出上千個查詢
+  for (const [block, events] of blocks) {
+    if (block === 0n || !events.some(touchesChips)) continue;
+    const [before, after] = await Promise.all([chipsAt(roomId, players, block - 1n), chipsAt(roomId, players, block)]);
+    const notes = balanceNotes(events, before, after, players, (a) => playerName(g, a));
+    events.forEach((e, i) => {
+      if (notes[i]) result.set(`${e.blockNumber}-${e.logIndex}`, notes[i]);
+    });
+  }
+  return result;
+}
+
 /// 每秒輪詢一次鏈上狀態，並把事件轉成遊戲紀錄
 export function useGame(roomId: bigint | null) {
   const [game, setGame] = useState<GameView | null>(null);
@@ -297,10 +335,21 @@ export function useGame(roomId: bigint | null) {
                 ? (a.logIndex ?? 0) - (b.logIndex ?? 0)
                 : Number(a.blockNumber! - b.blockNumber!),
             );
+          // 只替會留在畫面上的紀錄算餘額；以區塊為單位截斷，同一個區塊的事件要一起對帳
+          const cutoff = all.length > LOG_LIMIT ? all[all.length - LOG_LIMIT].blockNumber! : 0n;
+          const notes = await balanceNotesOf(
+            roomId,
+            all.filter((l) => l.blockNumber! >= cutoff),
+            g,
+          ).catch(() => new Map<string, string>()); // 讀不到歷史餘額時照樣顯示紀錄，只是不標餘額
           const lines = all
-            .map((l) => ({ key: `${l.blockNumber}-${l.logIndex}`, text: describe(l.eventName, l.args, g) }))
+            .map((l) => {
+              const k = `${l.blockNumber}-${l.logIndex}`;
+              const text = describe(l.eventName, l.args, g);
+              return { key: k, text: text && text + (notes.get(k) ?? "") };
+            })
             .filter((l) => l.text);
-          if (lines.length && alive) setLogs((prev) => [...lines.reverse(), ...prev].slice(0, 200));
+          if (lines.length && alive) setLogs((prev) => [...lines.reverse(), ...prev].slice(0, LOG_LIMIT));
         }
       } catch (e) {
         if (alive) setError(String((e as Error).message ?? e));
