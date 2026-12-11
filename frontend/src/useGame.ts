@@ -68,6 +68,8 @@ export interface GameView {
   turnDeadline: number; // 這回合的期限（鏈上時間），依目前玩家離線、沒操作、操作過而不同
   acted: boolean; // 目前玩家這回合操作過
   chainTime: number;
+  paused: boolean; // 房主暫停中：行動按鈕全部 disable
+  clock: number; // 算回合剩餘時間用的時間：平常是鏈上時間，暫停中停在暫停那一刻
   winner: Address;
   winType: number;
   players: PlayerView[];
@@ -133,14 +135,16 @@ async function readProposal(roomId: bigint, round: number): Promise<ProposalView
 
 async function loadGame(roomId: bigint): Promise<GameView> {
   const block = await publicClient.getBlock();
-  const [room, board, land, forest, city, flashRound] = await Promise.all([
+  const [room, board, land, forest, city, flashRound, pause] = await Promise.all([
     publicClient.readContract({ ...core, functionName: "getRoom", args: [roomId], blockNumber: block.number }),
     publicClient.readContract({ ...core, functionName: "getBoard", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getLand", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 0] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 1] }),
     publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, myAddress() ?? ZERO] }),
+    publicClient.readContract({ ...core, functionName: "pauseState", args: [roomId], blockNumber: block.number }),
   ]);
+  const [paused, pausedAt] = pause;
   const [host, status, currentIdx, rolled, round, , winner, winType, addrs, upgraded] = room;
 
   const players = await Promise.all(
@@ -195,6 +199,8 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     turnDeadline: Number(deadline),
     acted,
     chainTime: Number(block.timestamp),
+    paused,
+    clock: paused ? Number(pausedAt) : Number(block.timestamp),
     winner,
     winType,
     players,
@@ -394,6 +400,10 @@ function describe(name: string, args: any, g: GameView): string {
         : `🏛️ 法案通過：全面碳稅！接下來 ${args.amount} 回合，每人回合結束時繳「黑煙 × 5」`;
     case "Proposed":
       return `🏛️ ${n(args.proposer)} 在第 ${args.round} 回合提案「${BILLS[Number(args.bill)]}」`;
+    case "Paused":
+      return "⏸ 房主暫停了遊戲";
+    case "Resumed":
+      return `▶ 房主繼續遊戲（暫停了 ${args.pausedFor} 秒，回合剩餘時間接著算）`;
     case "GameFinished":
       return `🏆 ${n(args.winner)} 獲勝！`;
     default:

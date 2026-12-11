@@ -1044,6 +1044,183 @@ contract FlashCarbonTest is Test {
         assertTrue(_currentIdx() == 1 || core.roomStatus(room) == MonopolyCore.Status.Finished);
     }
 
+    // ───────────── 房主暫停（Demo 用） ─────────────
+
+    function _turnStartedAt() internal view returns (uint64 t) {
+        (,,,,, t,,,,) = core.getRoom(room);
+    }
+
+    function test_PauseOnlyHost() public {
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotHost.selector));
+        core.pauseGame(room);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
+        core.resumeGame(room); // 沒有暫停就不能繼續
+
+        vm.prank(alice);
+        core.pauseGame(room);
+        (bool paused, uint64 pausedAt) = core.pauseState(room);
+        assertTrue(paused);
+        assertEq(pausedAt, vm.getBlockTimestamp());
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.GamePaused.selector));
+        core.pauseGame(room); // 不能重複暫停
+
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotHost.selector));
+        core.resumeGame(room);
+
+        vm.prank(alice);
+        core.resumeGame(room);
+        (paused,) = core.pauseState(room);
+        assertFalse(paused);
+    }
+
+    function test_PauseNeedsPlaying() public {
+        uint256 lobby = _create(alice, "alice");
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
+        core.pauseGame(lobby);
+    }
+
+    function test_PausedActionsRevert() public {
+        core.h_giveCarbon(bob, 10);
+        vm.prank(alice);
+        core.pauseGame(room);
+        bytes memory err = abi.encodeWithSelector(MonopolyCore.GamePaused.selector);
+
+        // 目前玩家的回合行動
+        vm.startPrank(alice);
+        vm.expectRevert(err);
+        core.rollDice(room);
+        core.h_land(room, alice, T1);
+        vm.expectRevert(err);
+        core.buyTile(room, MonopolyCore.Spec.Eco);
+        vm.expectRevert(err);
+        core.takeoverTile(room);
+        vm.expectRevert(err);
+        core.upgradeTile(room);
+        vm.expectRevert(err);
+        core.endTurn(room);
+        vm.expectRevert(err);
+        core.flashCombo(room, 1_000, _actions1(MonopolyCore.Skill.RobinHood, 0));
+        vm.stopPrank();
+
+        // 任何玩家都能做的行動
+        vm.startPrank(bob);
+        vm.expectRevert(err);
+        core.skipTurn(room);
+        vm.expectRevert(err);
+        core.buyCarbon(room, 1, type(uint256).max);
+        vm.expectRevert(err);
+        core.sellCarbon(room, 1, 0);
+        vm.expectRevert(err);
+        core.retireCarbon(room, 1);
+        vm.expectRevert(err);
+        core.carbonFlash(room, 0, 1_000, _flash1(MonopolyCore.CarbonOp.Buy, 0, 1, type(uint256).max));
+        vm.stopPrank();
+
+        // 繼續後恢復正常
+        vm.prank(alice);
+        core.resumeGame(room);
+        vm.prank(bob);
+        core.retireCarbon(room, 1);
+    }
+
+    function test_PausedCouncilStillVotes() public {
+        core.h_setRound(room, 3);
+        vm.prank(alice);
+        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        vm.prank(alice);
+        core.pauseGame(room);
+        vm.prank(bob);
+        dao.vote(id, true);
+        assertTrue(dao.hasVoted(id, bob));
+    }
+
+    function test_PausedTurnIsNotSkipped() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 10);
+        vm.prank(alice);
+        core.pauseGame(room);
+
+        vm.warp(start + 500); // 暫停超過 120 秒
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.GamePaused.selector));
+        core.skipTurn(room);
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0); // 前端自動呼叫：暫停中直接返回，不 revert
+        (,, uint8 idx,,,,,,,) = core.getRoom(room);
+        assertEq(idx, 0);
+    }
+
+    /// @notice 暫停中離線玩家的回合不會被 BOT 走掉；繼續後照剩下的離線期限（15 秒）才由 BOT 接手
+    function test_PausedAwayTurnNotPlayedByBot() public {
+        vm.prank(bob);
+        core.leaveTable(room);
+        core.h_land(room, alice, 0);
+        vm.prank(alice);
+        core.endTurn(room);
+        assertEq(_currentIdx(), 1);
+
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 5); // 離線期限 15 秒：用掉 5 秒，剩 10 秒
+        vm.prank(alice);
+        core.pauseGame(room);
+
+        vm.warp(start + 500); // 暫停遠超過離線期限
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.GamePaused.selector));
+        core.skipTurn(room);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 1);
+        assertEq(_currentIdx(), 1, "paused: turn not advanced");
+        assertEq(core.getPlayer(room, bob).lastDie1, 0, "paused: bot did not roll");
+
+        vm.prank(alice);
+        core.resumeGame(room);
+        vm.warp(start + 500 + 9);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 1);
+        assertEq(_currentIdx(), 1, "remaining time kept after resume");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
+        core.skipTurn(room);
+
+        vm.warp(start + 500 + 10);
+        vm.expectEmit(address(core));
+        emit MonopolyCore.BotTurn(room, bob);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 1);
+        assertGt(core.getPlayer(room, bob).lastDie1, 0, "bot rolled after resume");
+        assertEq(_currentIdx(), 2);
+    }
+
+    function test_ResumeKeepsRemainingTime() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 50); // 沒操作過的期限是 60 秒：用掉 50 秒，剩 10 秒
+        vm.prank(alice);
+        core.pauseGame(room);
+        vm.warp(start + 350); // 暫停 300 秒
+        vm.prank(alice);
+        core.resumeGame(room);
+        assertEq(_turnStartedAt(), start + 300, "turn start shifted by paused seconds");
+
+        vm.warp(start + 350 + 9);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
+        core.skipTurn(room);
+
+        vm.warp(start + 350 + 10);
+        vm.prank(bob);
+        core.skipTurn(room);
+        (,, uint8 idx,,,,,,,) = core.getRoom(room);
+        assertEq(idx, 1);
+    }
+
     // ───────────── 閃電貸：原子性回滾 ─────────────
 
     function test_FlashVampire_Success() public {

@@ -149,6 +149,8 @@ contract MonopolyCore {
         bool acted; // 目前玩家這回合操作過
         uint16 round;
         uint64 turnStartedAt;
+        bool paused; // 房主暫停中（Demo 用）：回合計時停住，遊戲行動都會 revert GamePaused
+        uint64 pausedAt; // 暫停的時間點，繼續時用來把 turnStartedAt 往後延
         address winner;
         WinType winType;
         bool heavyTaxActive; // 紀錄用：DAO 曾通過重稅法案
@@ -209,6 +211,9 @@ contract MonopolyCore {
     event TurnEnded(uint256 indexed roomId, address indexed player, bool skipped);
     event BillApplied(uint256 indexed roomId, uint8 bill, address target, uint256 amount);
     event GameFinished(uint256 indexed roomId, address indexed winner, WinType winType);
+    // 事件名稱不能和 error GamePaused 相同，所以叫 Paused / Resumed
+    event Paused(uint256 indexed roomId);
+    event Resumed(uint256 indexed roomId, uint256 pausedFor);
 
     // ───────────────────────── 錯誤 ─────────────────────────
     error NotDeployer();
@@ -244,6 +249,7 @@ contract MonopolyCore {
     error CarbonChanged(uint256 before, uint256 afterwards); // 碳權閃電貸結束時碳權數量必須和開始時一樣
     error ZeroAmount();
     error TurnExpired();
+    error GamePaused(); // 房主暫停中，遊戲行動要等繼續
     error NotTakeoverable(); // 高價收購只能收購所在格、別人的地
     error BuybackLimit(); // 原地主已經買回 MAX_BUYBACKS 次，這塊地鎖定，高價收購和吸血鬼都不能再搶
 
@@ -281,6 +287,11 @@ contract MonopolyCore {
         _;
     }
 
+    modifier notPaused(uint256 roomId) {
+        _notPaused(roomId);
+        _;
+    }
+
     modifier onlyJoined(uint256 roomId) {
         _onlyJoined(roomId);
         _;
@@ -302,6 +313,10 @@ contract MonopolyCore {
 
     function _onlyJoined(uint256 roomId) internal view {
         if (!states[roomId][msg.sender].joined) revert NotJoined();
+    }
+
+    function _notPaused(uint256 roomId) internal view {
+        if (rooms[roomId].paused) revert GamePaused();
     }
 
     // ───────────────────────── 大廳 ─────────────────────────
@@ -355,11 +370,34 @@ contract MonopolyCore {
         emit GameStarted(roomId);
     }
 
+    /// @notice 房主暫停遊戲（Demo 用）。暫停中回合計時停住，擲骰、買地、交易等行動都會 revert GamePaused；
+    ///         議會投票不受影響（投票不會推進遊戲）。
+    function pauseGame(uint256 roomId) external playing(roomId) notPaused(roomId) {
+        Room storage r = rooms[roomId];
+        if (msg.sender != r.host) revert NotHost();
+        r.paused = true;
+        r.pausedAt = uint64(block.timestamp);
+        emit Paused(roomId);
+    }
+
+    /// @notice 房主繼續遊戲：回合開始時間往後延「暫停的秒數」，剩餘時間接著算
+    function resumeGame(uint256 roomId) external playing(roomId) {
+        Room storage r = rooms[roomId];
+        if (msg.sender != r.host) revert NotHost();
+        if (!r.paused) revert WrongStatus();
+        uint64 pausedFor = uint64(block.timestamp) - r.pausedAt;
+        r.turnStartedAt += pausedFor;
+        r.paused = false;
+        r.pausedAt = 0;
+        emit Resumed(roomId, pausedFor);
+    }
+
     // ───────────────────────── 回合流程 ─────────────────────────
     /// @notice 擲骰：先領保護區產出，再排放燃料黑煙，然後移動並結算落點
     function rollDice(uint256 roomId)
         external
         onlyCurrent(roomId)
+        notPaused(roomId)
         activeTurn(roomId)
         countsAsAction(roomId)
     {
@@ -415,6 +453,7 @@ contract MonopolyCore {
     function buyTile(uint256 roomId, Spec spec)
         external
         onlyCurrent(roomId)
+        notPaused(roomId)
         activeTurn(roomId)
         countsAsAction(roomId)
     {
@@ -444,6 +483,7 @@ contract MonopolyCore {
     function takeoverTile(uint256 roomId)
         external
         onlyCurrent(roomId)
+        notPaused(roomId)
         activeTurn(roomId)
         countsAsAction(roomId)
     {
@@ -480,6 +520,7 @@ contract MonopolyCore {
     function upgradeTile(uint256 roomId)
         external
         onlyCurrent(roomId)
+        notPaused(roomId)
         activeTurn(roomId)
         countsAsAction(roomId)
     {
@@ -505,6 +546,7 @@ contract MonopolyCore {
     function endTurn(uint256 roomId)
         external
         onlyCurrent(roomId)
+        notPaused(roomId)
         activeTurn(roomId)
         countsAsAction(roomId)
     {
@@ -515,7 +557,7 @@ contract MonopolyCore {
     }
 
     /// @notice 超過這回合的期限（turnDeadline）時，同房玩家可強制結束回合。
-    function skipTurn(uint256 roomId) external playing(roomId) onlyJoined(roomId) {
+    function skipTurn(uint256 roomId) external playing(roomId) notPaused(roomId) onlyJoined(roomId) {
         Room storage r = rooms[roomId];
         if (block.timestamp < turnDeadline(roomId)) revert TimeoutNotReached();
         _skipTurn(roomId, r);
@@ -524,7 +566,7 @@ contract MonopolyCore {
     /// @notice 自動處理到期回合。多個分頁同時送出時，過期的請求不會改變狀態。
     function advanceIfReady(uint256 roomId, uint16 round, uint8 currentIdx) external onlyJoined(roomId) {
         Room storage r = rooms[roomId];
-        if (r.status != Status.Playing || r.round != round || r.currentIdx != currentIdx) return;
+        if (r.status != Status.Playing || r.paused || r.round != round || r.currentIdx != currentIdx) return; // 暫停中不跳過
         if (block.timestamp >= turnDeadline(roomId)) _skipTurn(roomId, r);
     }
 
@@ -635,6 +677,7 @@ contract MonopolyCore {
     function flashCombo(uint256 roomId, uint256 borrow, Action[] calldata actions)
         external
         onlyCurrent(roomId)
+        notPaused(roomId)
         activeTurn(roomId)
         countsAsAction(roomId)
     {
@@ -726,6 +769,7 @@ contract MonopolyCore {
     function buyCarbon(uint256 roomId, uint256 amount, uint256 maxCost)
         external
         playing(roomId)
+        notPaused(roomId)
         onlyJoined(roomId)
         countsAsAction(roomId)
     {
@@ -736,6 +780,7 @@ contract MonopolyCore {
     function sellCarbon(uint256 roomId, uint256 amount, uint256 minGain)
         external
         playing(roomId)
+        notPaused(roomId)
         onlyJoined(roomId)
         countsAsAction(roomId)
     {
@@ -749,6 +794,7 @@ contract MonopolyCore {
     function retireCarbon(uint256 roomId, uint256 amount)
         external
         playing(roomId)
+        notPaused(roomId)
         onlyJoined(roomId)
         countsAsAction(roomId)
     {
@@ -833,6 +879,7 @@ contract MonopolyCore {
     function carbonFlash(uint256 roomId, uint8 borrowPool, uint256 borrow, CarbonAction[] calldata actions)
         external
         playing(roomId)
+        notPaused(roomId)
         onlyJoined(roomId)
         countsAsAction(roomId)
     {
@@ -1168,6 +1215,12 @@ contract MonopolyCore {
     /// @notice 這回合的期限，以及目前玩家是否操作過（只能在遊戲開始後呼叫）
     function getTurn(uint256 roomId) external view returns (uint256 deadline, bool acted) {
         return (turnDeadline(roomId), rooms[roomId].acted);
+    }
+
+    /// @notice 是否暫停中、暫停的時間點（前端用來停住計時器）
+    function pauseState(uint256 roomId) external view returns (bool paused, uint64 pausedAt) {
+        Room storage r = rooms[roomId];
+        return (r.paused, r.pausedAt);
     }
 
     function getBoard(uint256 roomId)
