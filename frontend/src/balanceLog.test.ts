@@ -1,6 +1,6 @@
 // 遊戲紀錄餘額變化的測試：事件金額照合約算法加減，對得上才逐行標示，對不上就在最後一行列總變化。
 import { describe, expect, it } from "vitest";
-import { balanceNotes, ZERO, type Balances, type ChainEvent } from "./balanceLog";
+import { balanceMoves, balanceNotes, ZERO, type Balances, type ChainEvent } from "./balanceLog";
 
 const alice = "0x00000000000000000000000000000000000000a1";
 const bob = "0x00000000000000000000000000000000000000b0";
@@ -112,5 +112,44 @@ describe("balanceNotes", () => {
   it("沒有動到松果的區塊不標示", () => {
     const events = [ev("SmokeAdded", { player: alice, amount: 10n, total: 40n })];
     expect(balanceNotes(events, bal(1n, 2n, 3n), bal(1n, 2n, 3n), players, name)).toEqual([""]);
+  });
+});
+
+// 遊戲紀錄的松果標籤用的結構化版本：每人一筆 { who, from, to }
+describe("balanceMoves", () => {
+  it("黑煙王重稅：黑煙王排第一個，逐筆對得上時 summary 是 false", () => {
+    const events = [ev("BillPaid", { from: bob, to: [alice, carol], each: 500n })];
+    const [note] = balanceMoves(events, bal(1000n, 4000n, 2000n), bal(1500n, 3000n, 2500n), players);
+    expect(note).toEqual({
+      summary: false,
+      moves: [
+        { who: bob, from: 4000n, to: 3000n },
+        { who: alice, from: 1000n, to: 1500n },
+        { who: carol, from: 2000n, to: 2500n },
+      ],
+    });
+  });
+
+  it("算不出每一步：只在最後一個動到松果的事件放整個區塊的總變化，summary 是 true", () => {
+    const events = [
+      ev("SkillUsed", { player: alice, skill: 0, target: 5 }),
+      ev("FlashCombo", { player: alice, borrowed: 3000n, interest: 300n, actions: 1n }),
+    ];
+    const notes = balanceMoves(events, bal(2000n, 1000n, 1500n), bal(500n, 2200n, 1500n), players);
+    expect(notes).toEqual([
+      null,
+      {
+        summary: true,
+        moves: [
+          { who: alice, from: 2000n, to: 500n },
+          { who: bob, from: 1000n, to: 2200n },
+        ],
+      },
+    ]);
+  });
+
+  it("沒有動到松果的事件是 null", () => {
+    const events = [ev("DiceRolled", { player: alice, d1: 1, d2: 2, newPosition: 3 })];
+    expect(balanceMoves(events, bal(1n, 2n, 3n), bal(1n, 2n, 3n), players)).toEqual([null]);
   });
 });
