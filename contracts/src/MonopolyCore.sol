@@ -22,6 +22,8 @@ contract MonopolyCore {
     uint256 internal constant TURN_TIMEOUT = 120; // 秒：這回合操作過的玩家，整回合的上限
     uint256 internal constant IDLE_TIMEOUT = 60; // 秒：輪到自己卻一直沒操作，就標為離線並跳過
     uint256 internal constant AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這麼久，之後由 BOT 接手
+    // 秒：同一回合卡這麼久，代表沒有任何分頁開著（有分頁就會在 TURN_TIMEOUT 內換人），任何人都能結束遊戲
+    uint256 internal constant ABANDON_TIMEOUT = 600;
     uint256 internal constant START_CHIPS = 5_000;
     uint256 internal constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
     uint256 internal constant GO_SALARY = 1_000;
@@ -93,7 +95,8 @@ contract MonopolyCore {
         None,
         Capitalist, // 資金達到 12,000
         NetZero, // 淨零進度達到 40 片（抵銷黑煙用掉的不算），且近期維持 0 黑煙
-        RoundLimit // 20 回合到了，資金最多者獲勝
+        RoundLimit, // 20 回合到了，資金最多者獲勝
+        Aborted // 提前結束（房主結束或全員離線）：不判勝負，winner 是 0
     }
 
     /// @notice 保護區特化：買地時選定，之後不能更改
@@ -392,6 +395,16 @@ contract MonopolyCore {
         emit Resumed(roomId, pausedFor);
     }
 
+    /// @notice 提前結束遊戲：不判勝負，之後所有遊戲行動都會 revert WrongStatus。
+    ///         房主隨時可以結束（暫停中也可以）；沒有暫停、同一回合卡超過 ABANDON_TIMEOUT 時，任何人都能結束
+    ///         （規則寫在合約裡，keeper 只是負責準時呼叫，沒有特權）。
+    function endGame(uint256 roomId) external playing(roomId) {
+        Room storage r = rooms[roomId];
+        if (msg.sender != r.host && (r.paused || block.timestamp < r.turnStartedAt + ABANDON_TIMEOUT)) revert NotHost();
+        r.paused = false;
+        _finish(roomId, r, address(0), WinType.Aborted);
+    }
+
     // ───────────────────────── 回合流程 ─────────────────────────
     /// @notice 擲骰：先領保護區產出，再排放燃料黑煙，然後移動並結算落點
     function rollDice(uint256 roomId)
@@ -573,6 +586,8 @@ contract MonopolyCore {
     function _skipTurn(uint256 roomId, Room storage r) internal {
         address who = r.players[r.currentIdx];
         if (states[roomId][who].away) {
+            // 全員離線：沒有人在玩，不讓 BOT 自己對打到分出勝負，直接提前結束
+            if (_allAway(roomId, r)) return _finish(roomId, r, address(0), WinType.Aborted);
             _botTurn(roomId, r, who);
             return;
         }
@@ -653,6 +668,13 @@ contract MonopolyCore {
         Room storage r = rooms[roomId];
         if (states[roomId][r.players[r.currentIdx]].away) return r.turnStartedAt + AWAY_TIMEOUT;
         return r.turnStartedAt + (r.acted ? TURN_TIMEOUT : IDLE_TIMEOUT);
+    }
+
+    function _allAway(uint256 roomId, Room storage r) internal view returns (bool) {
+        for (uint256 i = 0; i < r.players.length; i++) {
+            if (!states[roomId][r.players[i]].away) return false;
+        }
+        return true;
     }
 
     function _markPresent(uint256 roomId) internal {

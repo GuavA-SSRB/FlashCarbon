@@ -1221,6 +1221,164 @@ contract FlashCarbonTest is Test {
         assertEq(idx, 1);
     }
 
+    // ───────────── 提前結束（#25） ─────────────
+
+    function test_EndGameOnlyHostNoWinner() public {
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotHost.selector));
+        core.endGame(room);
+
+        vm.expectEmit(address(core));
+        emit MonopolyCore.GameFinished(room, address(0), MonopolyCore.WinType.Aborted);
+        vm.prank(alice);
+        core.endGame(room);
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Finished));
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Aborted));
+        assertEq(winner, address(0), "no winner");
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
+        core.endGame(room); // 不能重複結束
+    }
+
+    /// @notice 同一回合卡超過 600 秒（沒有任何分頁開著），任何人（含 keeper、非玩家）都能結束
+    function test_EndGameAnyoneWhenAbandoned() public {
+        address keeper = makeAddr("keeper");
+        uint256 start = vm.getBlockTimestamp();
+
+        vm.warp(start + 599);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotHost.selector));
+        core.endGame(room);
+
+        vm.warp(start + 600);
+        vm.expectEmit(address(core));
+        emit MonopolyCore.GameFinished(room, address(0), MonopolyCore.WinType.Aborted);
+        vm.prank(keeper);
+        core.endGame(room);
+        (MonopolyCore.WinType wt,) = _winType();
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Aborted));
+    }
+
+    /// @notice 換人後重新計時：有人在玩，回合一直有推進，就不能被別人結束
+    function test_EndGameAbandonTimerResetsOnTurn() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.warp(start + 500);
+        vm.prank(bob);
+        core.skipTurn(room); // 有分頁開著：超時就換人，回合重新計時
+        vm.warp(start + 1000); // 離回合開始只過了 500 秒
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotHost.selector));
+        core.endGame(room);
+    }
+
+    /// @notice 暫停中不算閒置：房主可能正在講解，只有房主能結束
+    function test_EndGamePausedNotAbandoned() public {
+        vm.prank(alice);
+        core.pauseGame(room);
+        vm.warp(vm.getBlockTimestamp() + 10_000);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotHost.selector));
+        core.endGame(room);
+    }
+
+    function test_EndGameNeedsPlaying() public {
+        uint256 lobby = _create(alice, "alice");
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
+        core.endGame(lobby);
+    }
+
+    function test_EndGameWhilePaused() public {
+        vm.startPrank(alice);
+        core.pauseGame(room);
+        core.endGame(room);
+        vm.stopPrank();
+        (bool paused,) = core.pauseState(room);
+        assertFalse(paused, "pause cleared");
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Finished));
+    }
+
+    function test_EndedGameActionsRevert() public {
+        core.h_giveCarbon(bob, 10);
+        core.h_setRound(room, 3);
+        vm.prank(alice);
+        core.endGame(room);
+        bytes memory err = abi.encodeWithSelector(MonopolyCore.WrongStatus.selector);
+
+        vm.startPrank(alice);
+        vm.expectRevert(err);
+        core.rollDice(room);
+        core.h_land(room, alice, T1);
+        vm.expectRevert(err);
+        core.buyTile(room, MonopolyCore.Spec.Eco);
+        vm.expectRevert(err);
+        core.takeoverTile(room);
+        vm.expectRevert(err);
+        core.upgradeTile(room);
+        vm.expectRevert(err);
+        core.endTurn(room);
+        vm.expectRevert(err);
+        core.flashCombo(room, 1_000, _actions1(MonopolyCore.Skill.RobinHood, 0));
+        vm.expectRevert(err);
+        core.pauseGame(room);
+        vm.stopPrank();
+
+        vm.startPrank(bob);
+        vm.expectRevert(err);
+        core.skipTurn(room);
+        vm.expectRevert(err);
+        core.checkIn(room);
+        vm.expectRevert(err);
+        core.leaveTable(room);
+        vm.expectRevert(err);
+        core.buyCarbon(room, 1, type(uint256).max);
+        vm.expectRevert(err);
+        core.sellCarbon(room, 1, 0);
+        vm.expectRevert(err);
+        core.retireCarbon(room, 1);
+        vm.expectRevert(err);
+        core.carbonFlash(room, 0, 1_000, _flash1(MonopolyCore.CarbonOp.Buy, 0, 1, type(uint256).max));
+        vm.expectRevert(abi.encodeWithSelector(GreenDAO.VotingClosed.selector));
+        dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        core.advanceIfReady(room, 3, 0); // 前端自動呼叫：已結束直接返回，不 revert
+        vm.stopPrank();
+    }
+
+    /// @notice 全員離線：輪到離線玩家時不讓 BOT 對打，直接提前結束
+    function test_AllAwayEndsGame() public {
+        vm.prank(alice);
+        core.leaveTable(room);
+        vm.prank(bob);
+        core.leaveTable(room);
+        vm.prank(carol);
+        core.leaveTable(room);
+
+        vm.warp(vm.getBlockTimestamp() + 15);
+        vm.expectEmit(address(core));
+        emit MonopolyCore.GameFinished(room, address(0), MonopolyCore.WinType.Aborted);
+        vm.prank(bob);
+        core.advanceIfReady(room, 1, 0);
+        (MonopolyCore.WinType wt,) = _winType();
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Aborted));
+        assertEq(core.getPlayer(room, alice).lastDie1, 0, "bot did not roll");
+    }
+
+    /// @notice 只要還有一個人在線，離線玩家照常由 BOT 代打
+    function test_NotAllAwayBotStillPlays() public {
+        vm.prank(alice);
+        core.leaveTable(room);
+        vm.prank(bob);
+        core.leaveTable(room);
+
+        vm.warp(vm.getBlockTimestamp() + 15);
+        vm.prank(carol);
+        core.advanceIfReady(room, 1, 0);
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Playing));
+        assertGt(core.getPlayer(room, alice).lastDie1, 0, "bot rolled");
+    }
+
     // ───────────── 閃電貸：原子性回滾 ─────────────
 
     function test_FlashVampire_Success() public {

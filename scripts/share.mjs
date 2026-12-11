@@ -30,6 +30,7 @@ import {
   startNpm,
   waitForRpc,
 } from "./devenv.mjs";
+import { startKeeper } from "./keeper.mjs";
 
 const TUNNEL_TIMEOUT_MS = 90_000;
 const TUNNEL_RETRIES = 5; // Cloudflare 臨時 tunnel 偶爾回 429（太多人在申請），等一下再試
@@ -299,6 +300,9 @@ async function main() {
       return;
     }
   }
+
+  // keeper：沒有任何分頁開著的房間，過一段時間自動提前結束
+  startKeeper();
 
   // 3. 打包前端：RPC 走同一個網址的 /rpc
   info("打包前端…");

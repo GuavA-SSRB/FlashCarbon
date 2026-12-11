@@ -8,7 +8,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 - `contracts/`：Foundry 專案（Solidity 0.8.28、OpenZeppelin 5）。`contracts/lib/` 是 git submodule，**不要修改**。
 - `frontend/`：Vite + React 19 + TypeScript + viem，用「房號＋綽號＋密碼」推導的臨時錢包連本機 Anvil（chainId 31337）。
-- `scripts/`：`start.mjs`（一鍵啟動）、`share.mjs`（透過 Cloudflare tunnel 公開分享）、`devenv.mjs`（前兩者共用的子程式管理與埠號檢查）、`sync-abi.mjs`（ABI 同步）、`foundry.mjs`（Foundry 指令包裝）。
+- `scripts/`：`start.mjs`（一鍵啟動）、`share.mjs`（透過 Cloudflare tunnel 公開分享）、`devenv.mjs`（前兩者共用的子程式管理與埠號檢查）、`keeper.mjs`（定時替閒置房間呼叫 `endGame`，前兩者都會啟動）、`sync-abi.mjs`（ABI 同步）、`foundry.mjs`（Foundry 指令包裝）。
 
 ## 常用指令（都在根目錄執行）
 
@@ -55,6 +55,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 - 新增玩家的主動行動時，要加上 `countsAsAction`，否則正在操作的人會被當成離線。回合期限一律用 `turnDeadline`（離線 15 秒、沒操作 60 秒、操作過 120 秒），不要自己用 `turnStartedAt` 加秒數。
 - BOT 代打（`_botTurn`）和玩家共用同一套內部函式（`_roll`、`_buyTile`、`_upgrade`、`_buy`、`_sell`、`_retire`），這些函式一律用參數 `who`，不要用 `msg.sender`（BOT 回合的 `msg.sender` 是觸發的人）。BOT 的每一步都要先確認做得到，revert 會讓遊戲卡住；改了要確認 `testFuzz_BotTurnAlwaysCompletes` 仍然通過。
 - `MonopolyCore` 接近 EIP-170 上限（24,576 bytes），超過就不能部署。`npm run test` 會先跑 `forge build --sizes`，超過上限時直接失敗；新增功能前先看剩餘空間（Runtime Margin）。只有合約內部用到的常數和 view/pure 函式用 `internal`，測試要讀就在 `TestCore` 加 `h_` 包裝函式；修飾子只呼叫一個內部函式，不要把檢查寫在修飾子裡。
+- keeper 不能有特權：能不能結束由合約的 `endGame` 判斷，keeper 只先用 `eth_call` 模擬、成功才送出，不要在 keeper 裡重寫條件，也不要為它加管理員權限。
 - 合約之間的權限：`CarbonToken` 只聽 `MonopolyCore`（`setGame`），法案只能由 `GreenDAO` 呼叫（`NotDao`）。
 
 ## 前端慣例
