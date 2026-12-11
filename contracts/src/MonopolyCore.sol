@@ -15,56 +15,56 @@ interface IGreenDAO {
 ///      MVP 先把邏輯集中在一個合約，之後有時間再拆成 FlashVault / CarbonAMM 等模組。
 contract MonopolyCore {
     // ───────────────────────── 遊戲參數（數值平衡都改這裡） ─────────────────────────
-    uint256 public constant BOARD_SIZE = 24;
-    uint256 public constant MAX_PLAYERS = 6;
-    uint256 public constant MAX_NICKNAME_BYTES = 24; // 綽號上限（UTF-8 位元組，中文約 8 個字）
-    uint256 public constant MAX_ROUNDS = 20;
-    uint256 public constant TURN_TIMEOUT = 120; // 秒：這回合操作過的玩家，整回合的上限
-    uint256 public constant IDLE_TIMEOUT = 60; // 秒：輪到自己卻一直沒操作，就標為離線並跳過
-    uint256 public constant AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這麼久，之後由 BOT 接手
-    uint256 public constant START_CHIPS = 5_000;
-    uint256 public constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
-    uint256 public constant GO_SALARY = 1_000;
-    uint256 public constant WIN_CHIPS = 12_000;
-    uint256 public constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
+    uint256 internal constant BOARD_SIZE = 24;
+    uint256 internal constant MAX_PLAYERS = 6;
+    uint256 internal constant MAX_NICKNAME_BYTES = 24; // 綽號上限（UTF-8 位元組，中文約 8 個字）
+    uint256 internal constant MAX_ROUNDS = 20;
+    uint256 internal constant TURN_TIMEOUT = 120; // 秒：這回合操作過的玩家，整回合的上限
+    uint256 internal constant IDLE_TIMEOUT = 60; // 秒：輪到自己卻一直沒操作，就標為離線並跳過
+    uint256 internal constant AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這麼久，之後由 BOT 接手
+    uint256 internal constant START_CHIPS = 5_000;
+    uint256 internal constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
+    uint256 internal constant GO_SALARY = 1_000;
+    uint256 internal constant WIN_CHIPS = 12_000;
+    uint256 internal constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
     // 淨零勝利：最近 NET_ZERO_WINDOW 個自己的回合中，至少 NET_ZERO_CLEAN 個回合結束時黑煙為 0（含這一回合）
-    uint256 public constant NET_ZERO_WINDOW = 4;
-    uint256 public constant NET_ZERO_CLEAN = 3;
+    uint256 internal constant NET_ZERO_WINDOW = 4;
+    uint256 internal constant NET_ZERO_CLEAN = 3;
 
     // 保護區特化：生態地產碳權、商業地產松果；同色系 3 塊同特化 → 產出加倍
-    uint256 public constant ECO_YIELD = 2; // 生態地每級每次擲骰產出的碳權片數
-    uint256 public constant COMMERCE_YIELD_PCT = 35; // 商業地每級每次擲骰的收入（基礎價 %）
-    uint256 public constant GROUP_BONUS = 2;
-    uint256 public constant FUEL_SMOKE = 10; // 每次擲骰一定增加的黑煙（燃料），不能用碳權代替
+    uint256 internal constant ECO_YIELD = 2; // 生態地每級每次擲骰產出的碳權片數
+    uint256 internal constant COMMERCE_YIELD_PCT = 35; // 商業地每級每次擲骰的收入（基礎價 %）
+    uint256 internal constant GROUP_BONUS = 2;
+    uint256 internal constant FUEL_SMOKE = 10; // 每次擲骰一定增加的黑煙（燃料），不能用碳權代替
 
-    uint256 public constant SMOKE_LOCK = 100; // 黑煙值超過這個數字就不能擲骰
-    uint256 public constant SMOKE_PER_FLASH = 20; // 每次閃電貸
-    uint256 public constant SMOKE_FACTORY = 20; // 踩到黑煙工廠
-    uint256 public constant SMOKE_CUT_PER_RETIRE = 25; // 每銷毀 1 片碳權抵銷的黑煙
-    uint256 public constant BOT_SMOKE_TARGET = 25; // BOT 把黑煙壓到低於這個值
+    uint256 internal constant SMOKE_LOCK = 100; // 黑煙值超過這個數字就不能擲骰
+    uint256 internal constant SMOKE_PER_FLASH = 20; // 每次閃電貸
+    uint256 internal constant SMOKE_FACTORY = 20; // 踩到黑煙工廠
+    uint256 internal constant SMOKE_CUT_PER_RETIRE = 25; // 每銷毀 1 片碳權抵銷的黑煙
+    uint256 internal constant BOT_SMOKE_TARGET = 25; // BOT 把黑煙壓到低於這個值
 
-    uint256 public constant FLASH_RATE = 5; // %
-    uint256 public constant FLASH_RATE_GROUP = 3; // % 集齊同色系（微電網共鳴）
-    uint256 public constant FLASH_MAX_BORROW = 30_000;
+    uint256 internal constant FLASH_RATE = 5; // %
+    uint256 internal constant FLASH_RATE_GROUP = 3; // % 集齊同色系（微電網共鳴）
+    uint256 internal constant FLASH_MAX_BORROW = 30_000;
 
     // 碳權交易所：每個房間兩個 x·y=k 池，開局由合約注入流動性（起始價格都是 200）。
     // 森林交易所服務棋盤第 0～11 格，城市交易所服務第 12～23 格；城市池比較淺，價格容易被推動。
-    uint8 public constant FOREST = 0;
-    uint8 public constant CITY = 1;
-    uint256 public constant FOREST_POOL_CARBON = 30;
-    uint256 public constant FOREST_POOL_CHIPS = 6_000;
-    uint256 public constant CITY_POOL_CARBON = 15;
-    uint256 public constant CITY_POOL_CHIPS = 3_000;
-    uint256 public constant AMM_FEE_BPS = 100; // 每筆交易 1% 手續費，留在池子裡
-    uint256 public constant CARBON_FLASH_FEE = 2; // % 碳權閃電貸手續費，付回借款的池子
+    uint8 internal constant FOREST = 0;
+    uint8 internal constant CITY = 1;
+    uint256 internal constant FOREST_POOL_CARBON = 30;
+    uint256 internal constant FOREST_POOL_CHIPS = 6_000;
+    uint256 internal constant CITY_POOL_CARBON = 15;
+    uint256 internal constant CITY_POOL_CHIPS = 3_000;
+    uint256 internal constant AMM_FEE_BPS = 100; // 每筆交易 1% 手續費，留在池子裡
+    uint256 internal constant CARBON_FLASH_FEE = 2; // % 碳權閃電貸手續費，付回借款的池子
 
     // 森林議會法案 1：全面碳稅
-    uint256 public constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
-    uint8 public constant LEVY_TURNS = 3; // 每位玩家接下來幾個自己的回合要繳
+    uint256 internal constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
+    uint8 internal constant LEVY_TURNS = 3; // 每位玩家接下來幾個自己的回合要繳
 
     // 易手（高價收購、吸血鬼奪地）：付目前價值（含升級）的 120% 給地主，地價本身也漲 120%
-    uint256 public constant TAKEOVER_PCT = 120;
-    uint8 public constant MAX_BUYBACKS = 2; // 原地主買回（高價收購或吸血鬼搶回都算）滿 2 次後，這塊地鎖定，誰都不能再搶
+    uint256 internal constant TAKEOVER_PCT = 120;
+    uint8 internal constant MAX_BUYBACKS = 2; // 原地主買回（高價收購或吸血鬼搶回都算）滿 2 次後，這塊地鎖定，誰都不能再搶
 
     // ───────────────────────── 資料結構 ─────────────────────────
     enum Status {
@@ -259,20 +259,19 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 修飾子 ─────────────────────────
+    // 修飾子只呼叫內部函式：修飾子的程式碼會複製到每個用到它的函式，搬進函式可以縮小合約
     modifier playing(uint256 roomId) {
-        if (rooms[roomId].status != Status.Playing) revert WrongStatus();
+        _playing(roomId);
         _;
     }
 
     modifier onlyCurrent(uint256 roomId) {
-        Room storage r = rooms[roomId];
-        if (r.status != Status.Playing) revert WrongStatus();
-        if (r.players[r.currentIdx] != msg.sender) revert NotYourTurn();
+        _onlyCurrent(roomId);
         _;
     }
 
     modifier activeTurn(uint256 roomId) {
-        if (block.timestamp >= turnDeadline(roomId)) revert TurnExpired();
+        _activeTurn(roomId);
         _;
     }
 
@@ -283,8 +282,26 @@ contract MonopolyCore {
     }
 
     modifier onlyJoined(uint256 roomId) {
-        if (!states[roomId][msg.sender].joined) revert NotJoined();
+        _onlyJoined(roomId);
         _;
+    }
+
+    function _playing(uint256 roomId) internal view {
+        if (rooms[roomId].status != Status.Playing) revert WrongStatus();
+    }
+
+    function _onlyCurrent(uint256 roomId) internal view {
+        Room storage r = rooms[roomId];
+        if (r.status != Status.Playing) revert WrongStatus();
+        if (r.players[r.currentIdx] != msg.sender) revert NotYourTurn();
+    }
+
+    function _activeTurn(uint256 roomId) internal view {
+        if (block.timestamp >= turnDeadline(roomId)) revert TurnExpired();
+    }
+
+    function _onlyJoined(uint256 roomId) internal view {
+        if (!states[roomId][msg.sender].joined) revert NotJoined();
     }
 
     // ───────────────────────── 大廳 ─────────────────────────
@@ -590,7 +607,7 @@ contract MonopolyCore {
     }
 
     /// @notice 這回合的期限：離線的玩家 15 秒、還沒操作 60 秒、操作過 120 秒，都從回合開始算起
-    function turnDeadline(uint256 roomId) public view returns (uint256) {
+    function turnDeadline(uint256 roomId) internal view returns (uint256) {
         Room storage r = rooms[roomId];
         if (states[roomId][r.players[r.currentIdx]].away) return r.turnStartedAt + AWAY_TIMEOUT;
         return r.turnStartedAt + (r.acted ? TURN_TIMEOUT : IDLE_TIMEOUT);
@@ -701,7 +718,7 @@ contract MonopolyCore {
     // 一般買賣只能在自己所在半邊棋盤的交易所進行；要跨池只能用碳權閃電貸。
 
     /// @notice 棋盤格子屬於哪個交易所
-    function poolOfTile(uint8 tile) public pure returns (uint8) {
+    function poolOfTile(uint8 tile) internal pure returns (uint8) {
         return tile < BOARD_SIZE / 2 ? FOREST : CITY;
     }
 
@@ -753,7 +770,7 @@ contract MonopolyCore {
     }
 
     /// @notice 在 pool 買 amount 片碳權要付多少松果（含手續費）
-    function quoteBuy(uint256 roomId, uint8 pool, uint256 amount) public view returns (uint256 cost) {
+    function quoteBuy(uint256 roomId, uint8 pool, uint256 amount) internal view returns (uint256 cost) {
         if (amount == 0) revert ZeroAmount();
         Pool storage pl = _pool(roomId, pool);
         if (amount >= pl.carbon) revert PoolDepleted();
@@ -762,7 +779,7 @@ contract MonopolyCore {
     }
 
     /// @notice 在 pool 賣 amount 片碳權能拿到多少松果（已扣手續費）
-    function quoteSell(uint256 roomId, uint8 pool, uint256 amount) public view returns (uint256 gain) {
+    function quoteSell(uint256 roomId, uint8 pool, uint256 amount) internal view returns (uint256 gain) {
         if (amount == 0) revert ZeroAmount();
         Pool storage pl = _pool(roomId, pool);
         uint256 gross = (pl.chips * amount) / (pl.carbon + amount);
@@ -1075,7 +1092,7 @@ contract MonopolyCore {
 
     // ───────────────────────── 棋盤定義（純函式，前端也會呼叫） ─────────────────────────
     /// @notice 24 格：4 個角落 + 2 格機會 + 18 塊綠能保護區（6 色系 × 3 塊）
-    function tileInfo(uint8 tile) public pure returns (TileKind kind, uint8 group, uint256 price) {
+    function tileInfo(uint8 tile) internal pure returns (TileKind kind, uint8 group, uint256 price) {
         if (tile == 0) return (TileKind.Start, 0, 0);
         if (tile == 6) return (TileKind.Factory, 0, 0);
         if (tile == 12) return (TileKind.Council, 0, 0);
@@ -1095,7 +1112,7 @@ contract MonopolyCore {
     }
 
     /// @notice 目前地價：買地時是基礎價，之後每次易手漲 TAKEOVER_PCT%；無主地回傳基礎價
-    function landPrice(uint256 roomId, uint8 tile) public view returns (uint256) {
+    function landPrice(uint256 roomId, uint8 tile) internal view returns (uint256) {
         uint256 price = rooms[roomId].prices[tile];
         if (price > 0) return price;
         (,, uint256 base) = tileInfo(tile);
@@ -1103,7 +1120,7 @@ contract MonopolyCore {
     }
 
     /// @notice 地塊目前價值：目前地價加上累計升級金額，每次升級投入升級前價值的一半
-    function tileValue(uint256 roomId, uint8 tile) public view returns (uint256 value) {
+    function tileValue(uint256 roomId, uint8 tile) internal view returns (uint256 value) {
         value = landPrice(roomId, tile);
         uint8 level = rooms[roomId].levels[tile];
         for (uint8 i = 1; i < level; i++) {
@@ -1112,7 +1129,7 @@ contract MonopolyCore {
     }
 
     /// @notice 過路費 = 目前地價 ÷ 5 × 等級
-    function rentOf(uint256 roomId, uint8 tile) public view returns (uint256) {
+    function rentOf(uint256 roomId, uint8 tile) internal view returns (uint256) {
         return (landPrice(roomId, tile) / 5) * rooms[roomId].levels[tile];
     }
 
@@ -1188,7 +1205,7 @@ contract MonopolyCore {
         return states[roomId][who].joined;
     }
 
-    function playerCount(uint256 roomId) external view returns (uint256) {
+    function playerCount(uint256 roomId) internal view returns (uint256) {
         return rooms[roomId].players.length;
     }
 
