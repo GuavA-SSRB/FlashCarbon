@@ -96,6 +96,9 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .log { max-height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
 .report li { margin-bottom: 6px; }
+.assets { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
+.assets th, .assets td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.assets th:first-child, .assets td:first-child { text-align: left; }
 
 /* 閃電貸盈虧預覽 */
 .preview { border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; line-height: 1.6; border: 1px solid var(--line); }

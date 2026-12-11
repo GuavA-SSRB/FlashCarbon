@@ -182,7 +182,7 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   GameAlreadySet: () => "碳權合約已經綁定遊戲合約，不能再更改",
   RoomFull: () => "房間已滿（最多 6 人）",
   AlreadyJoined: () => "你已經在房間裡了",
-  NotHost: () => "只有房主可以開始、暫停或繼續遊戲",
+  NotHost: () => "只有房主可以開始、暫停、繼續或結束遊戲（回合卡超過 10 分鐘沒人推進時，任何人都能結束）",
   GamePaused: () => "遊戲暫停中，等房主按「▶ 繼續」",
   NotEnoughPlayers: () => "至少要 2 位玩家",
   WrongStatus: () => "遊戲狀態不對（可能還沒開始或已結束）",

@@ -1,4 +1,4 @@
-// 一個指令啟動整個開發環境：Anvil → 部署合約 → 前端。
+// 一個指令啟動整個開發環境：Anvil → 部署合約 → keeper → 前端。
 // 用法：npm start（按 Ctrl+C 會一起關掉 Anvil 和前端）
 //
 // - Anvil 和部署的指令直接讀根目錄 package.json 的 chain / deploy 腳本，參數永遠和 npm run chain / deploy 一致
@@ -25,6 +25,7 @@ import {
   startNpm,
   waitForRpc,
 } from "./devenv.mjs";
+import { startKeeper } from "./keeper.mjs";
 
 const WEB_PORT = 5173;
 const LOG_FILE = join(root, "anvil.log");
@@ -75,7 +76,10 @@ async function main() {
     }
   }
 
-  // e. 啟動前端（npm --prefix frontend run dev）
+  // e. keeper：沒有任何分頁開著的房間，過一段時間自動提前結束
+  startKeeper();
+
+  // f. 啟動前端（npm --prefix frontend run dev）
   info("啟動前端…");
   // stdout 改用 pipe 轉接後 Vite 會以為不是終端機而關掉顏色，用 FORCE_COLOR 打開（使用者設了 NO_COLOR 就尊重）
   const webEnv = process.env.NO_COLOR ? process.env : { ...process.env, FORCE_COLOR: "1" };
@@ -84,7 +88,7 @@ async function main() {
     env: webEnv,
   });
 
-  // f. 等 Vite 印出網址後，再顯示提示
+  // g. 等 Vite 印出網址後，再顯示提示
   let hinted = false;
   web.stdout.on("data", (d) => {
     process.stdout.write(d);

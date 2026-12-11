@@ -64,6 +64,7 @@ import {
   useGame,
   WIN_CHIPS,
   WIN_RETIRED,
+  WIN_ABORTED,
   WIN_TYPES,
   type GameView,
   type PlayerView,
@@ -659,7 +660,16 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
               ⏸ 暫停
             </button>
           )}
-          <span className="muted small">房主專用：暫停時回合計時停住，大家都不能行動（議會投票除外）</span>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              if (confirm("確定要提前結束這局嗎？不判勝負，結束後所有人都不能再行動。")) act("結束遊戲", c("endGame", [roomId]));
+            }}
+          >
+            ⏹ 結束遊戲
+          </button>
+          <span className="muted small">房主專用：暫停時回合計時停住，大家都不能行動（議會投票除外）；結束遊戲不判勝負</span>
         </div>
       )}
       {game.paused && <div className="toast bad">⏸ 遊戲暫停中，等房主按「▶ 繼續」。議會仍可投票。</div>}
@@ -1098,13 +1108,49 @@ function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   );
 }
 
+/// 提前結束時列出每個人的資產（照座位順序，不排名）
+function AssetSummary({ game }: { game: GameView }) {
+  const landValue = (who: Address) =>
+    TILES.reduce((s, t) => (game.owners[t.id] === who ? s + tileValue(landPrice(t, game.prices[t.id]), game.levels[t.id]) : s), 0);
+  return (
+    <table className="assets">
+      <thead>
+        <tr>
+          <th>玩家</th>
+          <th>🌰 松果</th>
+          <th>🏞️ 地產價值</th>
+          <th>🍃 碳權</th>
+          <th>🌱 淨零進度</th>
+          <th>💨 黑煙</th>
+        </tr>
+      </thead>
+      <tbody>
+        {game.players.map((p, i) => (
+          <tr key={p.address}>
+            <td>
+              <span className="dot" style={{ background: PLAYER_COLORS[i] }} /> {playerName(game, p.address)}
+            </td>
+            <td>{p.chips.toLocaleString("en-US")}</td>
+            <td>{landValue(p.address).toLocaleString("en-US")}</td>
+            <td>{p.carbon.toString()}</td>
+            <td>{p.retired.toString()}</td>
+            <td>{p.smoke.toString()}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function ReportCard({ game, roomId }: { game: GameView; roomId: bigint }) {
   const totalRetired = game.players.reduce((s, p) => s + p.retired, 0n);
   const totalSmoke = game.players.reduce((s, p) => s + p.smoke, 0n);
+  const aborted = game.winType === WIN_ABORTED;
   return (
     <div className="card report">
-      <h2>🏆 {playerName(game, game.winner)} 獲勝！</h2>
+      <h2>{aborted ? "🏁 遊戲提前結束" : `🏆 ${playerName(game, game.winner)} 獲勝！`}</h2>
       <p>{WIN_TYPES[game.winType]}</p>
+      {aborted && <AssetSummary game={game} />}
       <h3>賽後學習報告卡</h3>
       <ul>
         <li>你在這台裝置上觸發的閃電貸「原子性回滾」：{readRollbacks(roomId)} 次 —— 回滾的交易不會留下任何鏈上狀態，就像從沒發生過。</li>
