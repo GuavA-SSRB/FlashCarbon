@@ -38,7 +38,7 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
-.pill { background: #ffe8a3; border-radius: 99px; padding: 1px 8px; font-size: 12px; }
+.pill { background: #ffe8a3; border-radius: 99px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
 
 .toast { border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; }

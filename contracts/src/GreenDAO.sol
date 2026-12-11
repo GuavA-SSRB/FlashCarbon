@@ -104,6 +104,7 @@ contract GreenDAO {
         if (p.executed) revert AlreadyExecuted();
         if (core.currentRound(p.roomId) <= p.round) revert VotingStillOpen();
         p.executed = true;
+        _countAwayVotes(id, p);
 
         bool passed = p.yes > p.no;
         if (passed) {
@@ -111,5 +112,19 @@ contract GreenDAO {
             else core.applyCarbonLevy(p.roomId);
         }
         emit Executed(id, passed);
+    }
+
+    /// @dev 離線的玩家由 BOT 代打，還沒投票就一律算贊成。
+    ///      結算時才計入，這樣在他的回合之後提出的法案也投得到，中途回來的人也還能自己投。
+    function _countAwayVotes(uint256 id, Proposal storage p) internal {
+        (,,,,,,,, address[] memory players,) = core.getRoom(p.roomId);
+        for (uint256 i = 0; i < players.length; i++) {
+            address voter = players[i];
+            if (hasVoted[id][voter] || !core.getPlayer(p.roomId, voter).away) continue;
+            hasVoted[id][voter] = true;
+            uint256 w = votingPower(p.roomId, voter);
+            p.yes += w;
+            emit Voted(id, voter, true, w);
+        }
     }
 }

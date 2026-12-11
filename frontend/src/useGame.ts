@@ -43,6 +43,7 @@ export interface PlayerView {
   levyTurnsLeft: number; // 全面碳稅還要繳幾個回合
   yieldCarbon: bigint; // 下次擲骰前產出的碳權
   yieldChips: bigint; // 下次擲骰前產出的松果
+  away: boolean; // 離線：閒置被跳過或主動離開，由 BOT 代打
 }
 
 export interface ProposalView {
@@ -55,7 +56,7 @@ export interface ProposalView {
   iVoted: boolean;
 }
 
-export const TURN_TIMEOUT = 120;
+export const TURN_TIMEOUT = 120; // 操作過的回合上限；實際期限看鏈上的 turnDeadline
 
 export interface GameView {
   host: Address;
@@ -64,7 +65,8 @@ export interface GameView {
   rolled: boolean;
   upgraded: boolean; // 這回合已經升級過
   round: number;
-  turnStartedAt: number;
+  turnDeadline: number; // 這回合的期限（鏈上時間），依目前玩家離線、沒操作、操作過而不同
+  acted: boolean; // 目前玩家這回合操作過
   chainTime: number;
   paused: boolean; // 房主暫停中：行動按鈕全部 disable
   clock: number; // 算回合剩餘時間用的時間：平常是鏈上時間，暫停中停在暫停那一刻
@@ -143,7 +145,7 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     publicClient.readContract({ ...core, functionName: "pauseState", args: [roomId], blockNumber: block.number }),
   ]);
   const [paused, pausedAt] = pause;
-  const [host, status, currentIdx, rolled, round, turnStartedAt, winner, winType, addrs, upgraded] = room;
+  const [host, status, currentIdx, rolled, round, , winner, winType, addrs, upgraded] = room;
 
   const players = await Promise.all(
     addrs.map(async (a): Promise<PlayerView> => {
@@ -171,13 +173,18 @@ async function loadGame(roomId: bigint): Promise<GameView> {
         levyTurnsLeft: s.levyTurnsLeft,
         yieldCarbon: y[0],
         yieldChips: y[1],
+        away: s.away,
       };
     }),
   );
 
   const r = Number(round);
   const lastCouncil = r % 3 === 0 ? r - 3 : r - (r % 3);
-  const [current, pendingRaw] = await Promise.all([
+  const [[deadline, acted], current, pendingRaw] = await Promise.all([
+    // 不存在的房間沒有玩家，合約算不出期限
+    addrs.length > 0
+      ? publicClient.readContract({ ...core, functionName: "getTurn", args: [roomId], blockNumber: block.number })
+      : Promise.resolve([0n, false] as const),
     r % 3 === 0 ? readProposal(roomId, r) : Promise.resolve(undefined),
     readProposal(roomId, lastCouncil),
   ]);
@@ -189,7 +196,8 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     rolled,
     upgraded,
     round: r,
-    turnStartedAt: Number(turnStartedAt),
+    turnDeadline: Number(deadline),
+    acted,
     chainTime: Number(block.timestamp),
     paused,
     clock: paused ? Number(pausedAt) : Number(block.timestamp),
@@ -302,8 +310,9 @@ export function useGame(roomId: bigint | null) {
               const text = describe(l.eventName, l.args, g);
               return { key: k, text: text && text + (notes.get(k) ?? "") };
             })
-            .filter((l) => l.text);
-          if (lines.length && alive) setLogs((prev) => [...lines.reverse(), ...prev].slice(0, LOG_LIMIT));
+            .filter((l) => l.text)
+            .reverse(); // 新的在上面。不能放進 setLogs 裡：StrictMode 會執行兩次，又反轉回來
+          if (lines.length && alive) setLogs((prev) => [...lines, ...prev].slice(0, LOG_LIMIT));
         }
       } catch (e) {
         if (alive) setError(String((e as Error).message ?? e));
@@ -377,6 +386,12 @@ function describe(name: string, args: any, g: GameView): string {
       return `${n(args.player)} 在${POOLS[Number(args.pool)].name}${args.isBuy ? "買入" : "賣出"} ${args.amount} 片碳權（${args.chips} 松果）`;
     case "CarbonRetired":
       return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權（淨零進度 +${args.counted}）`;
+    case "PlayerAway":
+      return `📴 ${n(args.player)} 離線，之後由 BOT 代打`;
+    case "BotTurn":
+      return `🤖 BOT 替 ${n(args.player)} 走這回合`;
+    case "PlayerBack":
+      return `👋 ${n(args.player)} 回來了`;
     case "TurnEnded":
       return args.skipped ? `⏰ ${n(args.player)} 超時，被跳過` : `${n(args.player)} 結束回合`;
     case "BillApplied":

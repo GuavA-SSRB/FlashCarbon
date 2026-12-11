@@ -15,53 +15,56 @@ interface IGreenDAO {
 ///      MVP 先把邏輯集中在一個合約，之後有時間再拆成 FlashVault / CarbonAMM 等模組。
 contract MonopolyCore {
     // ───────────────────────── 遊戲參數（數值平衡都改這裡） ─────────────────────────
-    uint256 public constant BOARD_SIZE = 24;
-    uint256 public constant MAX_PLAYERS = 6;
-    uint256 public constant MAX_NICKNAME_BYTES = 24; // 綽號上限（UTF-8 位元組，中文約 8 個字）
-    uint256 public constant MAX_ROUNDS = 20;
-    uint256 public constant TURN_TIMEOUT = 120; // 秒
-    uint256 public constant START_CHIPS = 5_000;
-    uint256 public constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
-    uint256 public constant GO_SALARY = 1_000;
-    uint256 public constant WIN_CHIPS = 12_000;
-    uint256 public constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
+    uint256 internal constant BOARD_SIZE = 24;
+    uint256 internal constant MAX_PLAYERS = 6;
+    uint256 internal constant MAX_NICKNAME_BYTES = 24; // 綽號上限（UTF-8 位元組，中文約 8 個字）
+    uint256 internal constant MAX_ROUNDS = 20;
+    uint256 internal constant TURN_TIMEOUT = 120; // 秒：這回合操作過的玩家，整回合的上限
+    uint256 internal constant IDLE_TIMEOUT = 60; // 秒：輪到自己卻一直沒操作，就標為離線並跳過
+    uint256 internal constant AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這麼久，之後由 BOT 接手
+    uint256 internal constant START_CHIPS = 5_000;
+    uint256 internal constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
+    uint256 internal constant GO_SALARY = 1_000;
+    uint256 internal constant WIN_CHIPS = 12_000;
+    uint256 internal constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
     // 淨零勝利：最近 NET_ZERO_WINDOW 個自己的回合中，至少 NET_ZERO_CLEAN 個回合結束時黑煙為 0（含這一回合）
-    uint256 public constant NET_ZERO_WINDOW = 4;
-    uint256 public constant NET_ZERO_CLEAN = 3;
+    uint256 internal constant NET_ZERO_WINDOW = 4;
+    uint256 internal constant NET_ZERO_CLEAN = 3;
 
     // 保護區特化：生態地產碳權、商業地產松果；同色系 3 塊同特化 → 產出加倍
-    uint256 public constant ECO_YIELD = 2; // 生態地每級每次擲骰產出的碳權片數
-    uint256 public constant COMMERCE_YIELD_PCT = 35; // 商業地每級每次擲骰的收入（基礎價 %）
-    uint256 public constant GROUP_BONUS = 2;
-    uint256 public constant FUEL_SMOKE = 10; // 每次擲骰一定增加的黑煙（燃料），不能用碳權代替
+    uint256 internal constant ECO_YIELD = 2; // 生態地每級每次擲骰產出的碳權片數
+    uint256 internal constant COMMERCE_YIELD_PCT = 35; // 商業地每級每次擲骰的收入（基礎價 %）
+    uint256 internal constant GROUP_BONUS = 2;
+    uint256 internal constant FUEL_SMOKE = 10; // 每次擲骰一定增加的黑煙（燃料），不能用碳權代替
 
-    uint256 public constant SMOKE_LOCK = 100; // 黑煙值超過這個數字就不能擲骰
-    uint256 public constant SMOKE_PER_FLASH = 20; // 每次閃電貸
-    uint256 public constant SMOKE_FACTORY = 20; // 踩到黑煙工廠
-    uint256 public constant SMOKE_CUT_PER_RETIRE = 25; // 每銷毀 1 片碳權抵銷的黑煙
+    uint256 internal constant SMOKE_LOCK = 100; // 黑煙值超過這個數字就不能擲骰
+    uint256 internal constant SMOKE_PER_FLASH = 20; // 每次閃電貸
+    uint256 internal constant SMOKE_FACTORY = 20; // 踩到黑煙工廠
+    uint256 internal constant SMOKE_CUT_PER_RETIRE = 25; // 每銷毀 1 片碳權抵銷的黑煙
+    uint256 internal constant BOT_SMOKE_TARGET = 25; // BOT 把黑煙壓到低於這個值
 
-    uint256 public constant FLASH_RATE = 5; // %
-    uint256 public constant FLASH_RATE_GROUP = 3; // % 集齊同色系（微電網共鳴）
-    uint256 public constant FLASH_MAX_BORROW = 30_000;
+    uint256 internal constant FLASH_RATE = 5; // %
+    uint256 internal constant FLASH_RATE_GROUP = 3; // % 集齊同色系（微電網共鳴）
+    uint256 internal constant FLASH_MAX_BORROW = 30_000;
 
     // 碳權交易所：每個房間兩個 x·y=k 池，開局由合約注入流動性（起始價格都是 200）。
     // 森林交易所服務棋盤第 0～11 格，城市交易所服務第 12～23 格；城市池比較淺，價格容易被推動。
-    uint8 public constant FOREST = 0;
-    uint8 public constant CITY = 1;
-    uint256 public constant FOREST_POOL_CARBON = 30;
-    uint256 public constant FOREST_POOL_CHIPS = 6_000;
-    uint256 public constant CITY_POOL_CARBON = 15;
-    uint256 public constant CITY_POOL_CHIPS = 3_000;
-    uint256 public constant AMM_FEE_BPS = 100; // 每筆交易 1% 手續費，留在池子裡
-    uint256 public constant CARBON_FLASH_FEE = 2; // % 碳權閃電貸手續費，付回借款的池子
+    uint8 internal constant FOREST = 0;
+    uint8 internal constant CITY = 1;
+    uint256 internal constant FOREST_POOL_CARBON = 30;
+    uint256 internal constant FOREST_POOL_CHIPS = 6_000;
+    uint256 internal constant CITY_POOL_CARBON = 15;
+    uint256 internal constant CITY_POOL_CHIPS = 3_000;
+    uint256 internal constant AMM_FEE_BPS = 100; // 每筆交易 1% 手續費，留在池子裡
+    uint256 internal constant CARBON_FLASH_FEE = 2; // % 碳權閃電貸手續費，付回借款的池子
 
     // 森林議會法案 1：全面碳稅
-    uint256 public constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
-    uint8 public constant LEVY_TURNS = 3; // 每位玩家接下來幾個自己的回合要繳
+    uint256 internal constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
+    uint8 internal constant LEVY_TURNS = 3; // 每位玩家接下來幾個自己的回合要繳
 
     // 易手（高價收購、吸血鬼奪地）：付目前價值（含升級）的 120% 給地主，地價本身也漲 120%
-    uint256 public constant TAKEOVER_PCT = 120;
-    uint8 public constant MAX_BUYBACKS = 2; // 原地主買回（高價收購或吸血鬼搶回都算）滿 2 次後，這塊地鎖定，誰都不能再搶
+    uint256 internal constant TAKEOVER_PCT = 120;
+    uint8 internal constant MAX_BUYBACKS = 2; // 原地主買回（高價收購或吸血鬼搶回都算）滿 2 次後，這塊地鎖定，誰都不能再搶
 
     // ───────────────────────── 資料結構 ─────────────────────────
     enum Status {
@@ -134,6 +137,7 @@ contract MonopolyCore {
         uint8 cleanHistory; // 最近幾個自己的回合結束時黑煙是否為 0（最低位元 = 最近一回合）
         uint16 turnsEnded; // 已經結束的自己回合數
         uint8 levyTurnsLeft; // 全面碳稅還要繳幾個回合
+        bool away; // 離線：閒置被跳過或主動離開，做任何操作就恢復
     }
 
     struct Room {
@@ -142,6 +146,7 @@ contract MonopolyCore {
         uint8 currentIdx;
         bool rolled;
         bool upgraded; // 這回合已經升級過（每次停留最多升一級）
+        bool acted; // 目前玩家這回合操作過
         uint16 round;
         uint64 turnStartedAt;
         bool paused; // 房主暫停中（Demo 用）：回合計時停住，遊戲行動都會 revert GamePaused
@@ -200,6 +205,9 @@ contract MonopolyCore {
     );
     event CarbonFlash(uint256 indexed roomId, address indexed player, uint256 borrow, uint256 fee, uint256 actions);
     event CarbonRetired(uint256 indexed roomId, address indexed player, uint256 amount, uint256 counted);
+    event PlayerAway(uint256 indexed roomId, address indexed player);
+    event PlayerBack(uint256 indexed roomId, address indexed player);
+    event BotTurn(uint256 indexed roomId, address indexed player);
     event TurnEnded(uint256 indexed roomId, address indexed player, bool skipped);
     event BillApplied(uint256 indexed roomId, uint8 bill, address target, uint256 amount);
     event GameFinished(uint256 indexed roomId, address indexed winner, WinType winType);
@@ -257,21 +265,25 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 修飾子 ─────────────────────────
+    // 修飾子只呼叫內部函式：修飾子的程式碼會複製到每個用到它的函式，搬進函式可以縮小合約
     modifier playing(uint256 roomId) {
-        if (rooms[roomId].status != Status.Playing) revert WrongStatus();
+        _playing(roomId);
         _;
     }
 
     modifier onlyCurrent(uint256 roomId) {
-        Room storage r = rooms[roomId];
-        if (r.status != Status.Playing) revert WrongStatus();
-        if (r.players[r.currentIdx] != msg.sender) revert NotYourTurn();
+        _onlyCurrent(roomId);
         _;
     }
 
     modifier activeTurn(uint256 roomId) {
-        Room storage r = rooms[roomId];
-        if (block.timestamp >= r.turnStartedAt + TURN_TIMEOUT) revert TurnExpired();
+        _activeTurn(roomId);
+        _;
+    }
+
+    /// @dev 玩家的主動行動都要加上：證明人還在，見 _markPresent
+    modifier countsAsAction(uint256 roomId) {
+        _markPresent(roomId);
         _;
     }
 
@@ -280,14 +292,31 @@ contract MonopolyCore {
         _;
     }
 
-    // 修飾子的程式碼會複製到每個函式，包成內部函式省合約空間
-    function _notPaused(uint256 roomId) internal view {
-        if (rooms[roomId].paused) revert GamePaused();
+    modifier onlyJoined(uint256 roomId) {
+        _onlyJoined(roomId);
+        _;
     }
 
-    modifier onlyJoined(uint256 roomId) {
+    function _playing(uint256 roomId) internal view {
+        if (rooms[roomId].status != Status.Playing) revert WrongStatus();
+    }
+
+    function _onlyCurrent(uint256 roomId) internal view {
+        Room storage r = rooms[roomId];
+        if (r.status != Status.Playing) revert WrongStatus();
+        if (r.players[r.currentIdx] != msg.sender) revert NotYourTurn();
+    }
+
+    function _activeTurn(uint256 roomId) internal view {
+        if (block.timestamp >= turnDeadline(roomId)) revert TurnExpired();
+    }
+
+    function _onlyJoined(uint256 roomId) internal view {
         if (!states[roomId][msg.sender].joined) revert NotJoined();
-        _;
+    }
+
+    function _notPaused(uint256 roomId) internal view {
+        if (rooms[roomId].paused) revert GamePaused();
     }
 
     // ───────────────────────── 大廳 ─────────────────────────
@@ -365,26 +394,37 @@ contract MonopolyCore {
 
     // ───────────────────────── 回合流程 ─────────────────────────
     /// @notice 擲骰：先領保護區產出，再排放燃料黑煙，然後移動並結算落點
-    function rollDice(uint256 roomId) external onlyCurrent(roomId) notPaused(roomId) activeTurn(roomId) {
+    function rollDice(uint256 roomId)
+        external
+        onlyCurrent(roomId)
+        notPaused(roomId)
+        activeTurn(roomId)
+        countsAsAction(roomId)
+    {
+        uint256 smoke = states[roomId][msg.sender].smoke;
+        if (rooms[roomId].rolled) revert AlreadyRolled();
+        if (smoke > SMOKE_LOCK) revert SmokeLocked(smoke);
+        _roll(roomId, msg.sender);
+    }
+
+    function _roll(uint256 roomId, address who) internal {
         Room storage r = rooms[roomId];
-        PlayerState storage p = states[roomId][msg.sender];
-        if (r.rolled) revert AlreadyRolled();
-        if (p.smoke > SMOKE_LOCK) revert SmokeLocked(p.smoke);
+        PlayerState storage p = states[roomId][who];
         r.rolled = true;
 
         // 1) 保護區產出：生態地產碳權、商業地產松果
-        (uint256 produced, uint256 income) = yieldOf(roomId, msg.sender);
+        (uint256 produced, uint256 income) = yieldOf(roomId, who);
         if (produced > 0) {
-            carbon.mint(msg.sender, produced);
-            emit CarbonProduced(roomId, msg.sender, produced);
+            carbon.mint(who, produced);
+            emit CarbonProduced(roomId, who, produced);
         }
         if (income > 0) {
             p.chips += income;
-            emit CommerceIncome(roomId, msg.sender, income);
+            emit CommerceIncome(roomId, who, income);
         }
 
         // 2) 燃料：一定排放黑煙，只能事後銷毀碳權抵銷
-        _addSmoke(roomId, p, msg.sender, FUEL_SMOKE);
+        _addSmoke(roomId, p, who, FUEL_SMOKE);
 
         // 3) 擲骰（MVP：區塊亂數。驗證者理論上可影響，正式版請換 commit-reveal 或 Chainlink VRF）
         uint256 rnd = _random(roomId);
@@ -397,40 +437,56 @@ contract MonopolyCore {
         if (next >= BOARD_SIZE) {
             next -= BOARD_SIZE;
             p.chips += GO_SALARY;
-            emit PassedStart(roomId, msg.sender, GO_SALARY);
+            emit PassedStart(roomId, who, GO_SALARY);
         }
         p.position = uint8(next);
-        emit DiceRolled(roomId, msg.sender, d1, d2, uint8(next));
+        emit DiceRolled(roomId, who, d1, d2, uint8(next));
 
         // 4) 結算落點
-        _resolveTile(roomId, r, p, uint8(next), rnd >> 16);
-        _checkWin(roomId, r, msg.sender);
+        _resolveTile(roomId, r, p, who, uint8(next), rnd >> 16);
+        _checkWin(roomId, r, who);
     }
 
     // ───────────────────────── 買地與高價收購 ─────────────────────────
     /// @notice 直接用基礎價買下目前所在的空地，不用投票。
     /// @param spec 買下後的特化（生態或商業），之後不能更改
-    function buyTile(uint256 roomId, Spec spec) external onlyCurrent(roomId) notPaused(roomId) activeTurn(roomId) {
+    function buyTile(uint256 roomId, Spec spec)
+        external
+        onlyCurrent(roomId)
+        notPaused(roomId)
+        activeTurn(roomId)
+        countsAsAction(roomId)
+    {
         Room storage r = rooms[roomId];
-        PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
-        uint8 tile = p.position;
+        uint8 tile = states[roomId][msg.sender].position;
         (TileKind kind,, uint256 price) = tileInfo(tile);
         if (kind != TileKind.Property || r.owners[tile] != address(0)) revert NotForSale();
-        _spend(p, price);
-        r.owners[tile] = msg.sender;
+        _buyTile(roomId, msg.sender, tile, price, spec);
+    }
+
+    function _buyTile(uint256 roomId, address who, uint8 tile, uint256 price, Spec spec) internal {
+        Room storage r = rooms[roomId];
+        _spend(states[roomId][who], price);
+        r.owners[tile] = who;
         r.levels[tile] = 1;
         r.specs[tile] = spec;
         r.prices[tile] = price;
-        r.firstOwners[tile] = msg.sender;
+        r.firstOwners[tile] = who;
         r.buybacks[tile] = 0;
-        emit TileBought(roomId, msg.sender, tile, price, spec);
+        emit TileBought(roomId, who, tile, price, spec);
     }
 
     /// @notice 高價收購目前所在、別人的地：付「目前價值（含升級）× 120%」給地主，地主不能拒絕，不排黑煙。
     ///         等級與特化維持原本的，地價漲 120%，所以易手後的目前價值等於這次付出的金額。
     ///         原地主買回自己的地每次算 1 次（用吸血鬼搶回也算），滿 MAX_BUYBACKS 次後這塊地鎖定，高價收購和吸血鬼都不能再搶。
-    function takeoverTile(uint256 roomId) external onlyCurrent(roomId) notPaused(roomId) activeTurn(roomId) {
+    function takeoverTile(uint256 roomId)
+        external
+        onlyCurrent(roomId)
+        notPaused(roomId)
+        activeTurn(roomId)
+        countsAsAction(roomId)
+    {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
@@ -461,33 +517,49 @@ contract MonopolyCore {
     }
 
     /// @notice 升級目前所在、自己擁有的保護區（花費目前價值的一半）。每回合最多升一級。
-    function upgradeTile(uint256 roomId) external onlyCurrent(roomId) notPaused(roomId) activeTurn(roomId) {
+    function upgradeTile(uint256 roomId)
+        external
+        onlyCurrent(roomId)
+        notPaused(roomId)
+        activeTurn(roomId)
+        countsAsAction(roomId)
+    {
         Room storage r = rooms[roomId];
-        PlayerState storage p = states[roomId][msg.sender];
         if (!r.rolled) revert MustRollFirst();
         if (r.upgraded) revert AlreadyUpgraded();
-        uint8 tile = p.position;
+        uint8 tile = states[roomId][msg.sender].position;
         if (r.owners[tile] != msg.sender) revert NotOwner();
         if (r.levels[tile] >= 3) revert MaxLevel();
+        _upgrade(roomId, msg.sender, tile);
+    }
+
+    function _upgrade(uint256 roomId, address who, uint8 tile) internal {
+        Room storage r = rooms[roomId];
         uint256 cost = tileValue(roomId, tile) / 2;
-        _spend(p, cost);
+        _spend(states[roomId][who], cost);
         r.levels[tile] += 1;
         r.upgraded = true;
-        emit TileUpgraded(roomId, msg.sender, tile, r.levels[tile], cost);
+        emit TileUpgraded(roomId, who, tile, r.levels[tile], cost);
     }
 
     /// @notice 結束回合。被黑煙鎖定的玩家可以不擲骰直接結束。
-    function endTurn(uint256 roomId) external onlyCurrent(roomId) notPaused(roomId) activeTurn(roomId) {
+    function endTurn(uint256 roomId)
+        external
+        onlyCurrent(roomId)
+        notPaused(roomId)
+        activeTurn(roomId)
+        countsAsAction(roomId)
+    {
         Room storage r = rooms[roomId];
         if (!r.rolled && states[roomId][msg.sender].smoke <= SMOKE_LOCK) revert MustRollFirst();
         emit TurnEnded(roomId, msg.sender, false);
         _advanceTurn(roomId, r);
     }
 
-    /// @notice 回合滿 120 秒時，同房玩家可強制結束回合。
+    /// @notice 超過這回合的期限（turnDeadline）時，同房玩家可強制結束回合。
     function skipTurn(uint256 roomId) external playing(roomId) notPaused(roomId) onlyJoined(roomId) {
         Room storage r = rooms[roomId];
-        if (block.timestamp < r.turnStartedAt + TURN_TIMEOUT) revert TimeoutNotReached();
+        if (block.timestamp < turnDeadline(roomId)) revert TimeoutNotReached();
         _skipTurn(roomId, r);
     }
 
@@ -495,12 +567,108 @@ contract MonopolyCore {
     function advanceIfReady(uint256 roomId, uint16 round, uint8 currentIdx) external onlyJoined(roomId) {
         Room storage r = rooms[roomId];
         if (r.status != Status.Playing || r.paused || r.round != round || r.currentIdx != currentIdx) return; // 暫停中不跳過
-        if (block.timestamp >= r.turnStartedAt + TURN_TIMEOUT) _skipTurn(roomId, r);
+        if (block.timestamp >= turnDeadline(roomId)) _skipTurn(roomId, r);
     }
 
     function _skipTurn(uint256 roomId, Room storage r) internal {
-        emit TurnEnded(roomId, r.players[r.currentIdx], true);
+        address who = r.players[r.currentIdx];
+        if (states[roomId][who].away) {
+            _botTurn(roomId, r, who);
+            return;
+        }
+        if (!r.acted) _markAway(roomId, who); // 這回合先直接結束，下次輪到才由 BOT 接手
+        emit TurnEnded(roomId, who, true);
         _advanceTurn(roomId, r);
+    }
+
+    // ───────────────────────── BOT 代打 ─────────────────────────
+    /// @dev 替離線的玩家走完回合。固定策略走資本家路線：壓低黑煙、賣掉多的碳權、升級、買商業地；
+    ///      不用閃電貸、技能和高價收購。每一步都先確認做得到，不會讓整筆交易 revert 而卡住回合。
+    function _botTurn(uint256 roomId, Room storage r, address who) internal {
+        emit BotTurn(roomId, who);
+        PlayerState storage p = states[roomId][who];
+        _botOffsetSmoke(roomId, who);
+        if (!r.rolled && p.smoke <= SMOKE_LOCK) {
+            _roll(roomId, who);
+            if (r.status != Status.Playing) return; // 擲骰就分出勝負
+            _botOffsetSmoke(roomId, who);
+        }
+
+        uint256 spare = carbon.balanceOf(who);
+        if (spare > 0) {
+            _sell(roomId, poolOfTile(p.position), who, spare, 0);
+            _checkWin(roomId, r, who);
+            if (r.status != Status.Playing) return;
+        }
+
+        if (r.rolled) _botInvest(roomId, r, who);
+        emit TurnEnded(roomId, who, false);
+        _advanceTurn(roomId, r);
+    }
+
+    /// @dev 先用自己的碳權，不夠再向所在的交易所買；錢或池子不夠時，買得起多少算多少
+    function _botOffsetSmoke(uint256 roomId, address who) internal {
+        PlayerState storage p = states[roomId][who];
+        if (p.smoke < BOT_SMOKE_TARGET) return;
+        uint256 need = _divUp(p.smoke - BOT_SMOKE_TARGET + 1, SMOKE_CUT_PER_RETIRE);
+        uint256 have = carbon.balanceOf(who);
+        if (have < need) {
+            uint8 pool = poolOfTile(p.position);
+            uint256 available = pools[roomId][pool].carbon - 1; // 池子至少要留 1 片
+            uint256 amount = need - have;
+            if (amount > available) amount = available;
+            while (amount > 0 && quoteBuy(roomId, pool, amount) > p.chips) amount--;
+            if (amount > 0) _buy(roomId, pool, who, amount, p.chips);
+            have += amount;
+        }
+        uint256 used = have < need ? have : need;
+        if (used > 0) _retire(roomId, who, used);
+    }
+
+    /// @dev 停在自己的地就升級，停在無主地就買成商業地
+    function _botInvest(uint256 roomId, Room storage r, address who) internal {
+        PlayerState storage p = states[roomId][who];
+        uint8 tile = p.position;
+        (TileKind kind,, uint256 price) = tileInfo(tile);
+        if (kind != TileKind.Property) return;
+        if (r.owners[tile] == address(0)) {
+            if (p.chips >= price) _buyTile(roomId, who, tile, price, Spec.Commerce);
+        } else if (r.owners[tile] == who && r.levels[tile] < 3 && !r.upgraded) {
+            if (p.chips >= tileValue(roomId, tile) / 2) _upgrade(roomId, who, tile);
+        }
+    }
+
+    // ───────────────────────── 離線判斷 ─────────────────────────
+    /// @notice 回報「我還在」：取消離線；輪到自己時也算這回合操作過。
+    ///         前端在重新連線，或點了不會上鏈的按鈕（例如規則視窗）時呼叫。
+    function checkIn(uint256 roomId) external playing(roomId) onlyJoined(roomId) countsAsAction(roomId) {}
+
+    /// @notice 主動離開（登出、回大廳）：立刻標為離線，座位和資產都保留，隨時可以回來。
+    function leaveTable(uint256 roomId) external playing(roomId) onlyJoined(roomId) {
+        _markAway(roomId, msg.sender);
+    }
+
+    /// @notice 這回合的期限：離線的玩家 15 秒、還沒操作 60 秒、操作過 120 秒，都從回合開始算起
+    function turnDeadline(uint256 roomId) internal view returns (uint256) {
+        Room storage r = rooms[roomId];
+        if (states[roomId][r.players[r.currentIdx]].away) return r.turnStartedAt + AWAY_TIMEOUT;
+        return r.turnStartedAt + (r.acted ? TURN_TIMEOUT : IDLE_TIMEOUT);
+    }
+
+    function _markPresent(uint256 roomId) internal {
+        Room storage r = rooms[roomId];
+        if (r.players[r.currentIdx] == msg.sender) r.acted = true;
+        PlayerState storage p = states[roomId][msg.sender];
+        if (!p.away) return;
+        p.away = false;
+        emit PlayerBack(roomId, msg.sender);
+    }
+
+    function _markAway(uint256 roomId, address who) internal {
+        PlayerState storage p = states[roomId][who];
+        if (p.away) return;
+        p.away = true;
+        emit PlayerAway(roomId, who);
     }
 
     // ───────────────────────── 閃電貸精靈 ─────────────────────────
@@ -511,6 +679,7 @@ contract MonopolyCore {
         onlyCurrent(roomId)
         notPaused(roomId)
         activeTurn(roomId)
+        countsAsAction(roomId)
     {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
@@ -592,42 +761,62 @@ contract MonopolyCore {
     // 一般買賣只能在自己所在半邊棋盤的交易所進行；要跨池只能用碳權閃電貸。
 
     /// @notice 棋盤格子屬於哪個交易所
-    function poolOfTile(uint8 tile) public pure returns (uint8) {
+    function poolOfTile(uint8 tile) internal pure returns (uint8) {
         return tile < BOARD_SIZE / 2 ? FOREST : CITY;
     }
 
     /// @notice 向所在半邊的交易所買碳權。maxCost = 最多願意付的松果（滑點保護），超過就 revert。
-    function buyCarbon(uint256 roomId, uint256 amount, uint256 maxCost) external playing(roomId) notPaused(roomId) onlyJoined(roomId) {
-        PlayerState storage p = states[roomId][msg.sender];
-        _buy(roomId, poolOfTile(p.position), p, amount, maxCost);
+    function buyCarbon(uint256 roomId, uint256 amount, uint256 maxCost)
+        external
+        playing(roomId)
+        notPaused(roomId)
+        onlyJoined(roomId)
+        countsAsAction(roomId)
+    {
+        _buy(roomId, poolOfTile(states[roomId][msg.sender].position), msg.sender, amount, maxCost);
     }
 
     /// @notice 賣碳權給所在半邊的交易所。minGain = 至少要拿到的松果（滑點保護），不到就 revert。
-    function sellCarbon(uint256 roomId, uint256 amount, uint256 minGain) external playing(roomId) notPaused(roomId) onlyJoined(roomId) {
-        PlayerState storage p = states[roomId][msg.sender];
-        _sell(roomId, poolOfTile(p.position), p, amount, minGain);
+    function sellCarbon(uint256 roomId, uint256 amount, uint256 minGain)
+        external
+        playing(roomId)
+        notPaused(roomId)
+        onlyJoined(roomId)
+        countsAsAction(roomId)
+    {
+        _sell(roomId, poolOfTile(states[roomId][msg.sender].position), msg.sender, amount, minGain);
         _checkWin(roomId, rooms[roomId], msg.sender);
     }
 
     /// @notice 永久銷毀碳權：先抵銷黑煙，多出來的片數才累積治理聲譽與淨零勝利進度（沒有補貼）。
     ///         抵銷用掉的片數 = ⌈銷毀前黑煙 ÷ SMOKE_CUT_PER_RETIRE⌉（最多 amount 片），不算進度。
     ///         淨零勝利在自己的回合結束時判定。
-    function retireCarbon(uint256 roomId, uint256 amount) external playing(roomId) notPaused(roomId) onlyJoined(roomId) {
+    function retireCarbon(uint256 roomId, uint256 amount)
+        external
+        playing(roomId)
+        notPaused(roomId)
+        onlyJoined(roomId)
+        countsAsAction(roomId)
+    {
         if (amount == 0) revert ZeroAmount();
         if (carbon.balanceOf(msg.sender) < amount) revert InsufficientCarbon();
-        carbon.retire(msg.sender, amount);
+        _retire(roomId, msg.sender, amount);
+    }
 
-        PlayerState storage p = states[roomId][msg.sender];
+    function _retire(uint256 roomId, address who, uint256 amount) internal {
+        carbon.retire(who, amount);
+
+        PlayerState storage p = states[roomId][who];
         uint256 offset = _divUp(p.smoke, SMOKE_CUT_PER_RETIRE);
         uint256 counted = amount > offset ? amount - offset : 0;
         uint256 cut = amount * SMOKE_CUT_PER_RETIRE;
         p.smoke = p.smoke > cut ? p.smoke - cut : 0;
         p.retired += counted;
-        emit CarbonRetired(roomId, msg.sender, amount, counted);
+        emit CarbonRetired(roomId, who, amount, counted);
     }
 
     /// @notice 在 pool 買 amount 片碳權要付多少松果（含手續費）
-    function quoteBuy(uint256 roomId, uint8 pool, uint256 amount) public view returns (uint256 cost) {
+    function quoteBuy(uint256 roomId, uint8 pool, uint256 amount) internal view returns (uint256 cost) {
         if (amount == 0) revert ZeroAmount();
         Pool storage pl = _pool(roomId, pool);
         if (amount >= pl.carbon) revert PoolDepleted();
@@ -636,7 +825,7 @@ contract MonopolyCore {
     }
 
     /// @notice 在 pool 賣 amount 片碳權能拿到多少松果（已扣手續費）
-    function quoteSell(uint256 roomId, uint8 pool, uint256 amount) public view returns (uint256 gain) {
+    function quoteSell(uint256 roomId, uint8 pool, uint256 amount) internal view returns (uint256 gain) {
         if (amount == 0) revert ZeroAmount();
         Pool storage pl = _pool(roomId, pool);
         uint256 gross = (pl.chips * amount) / (pl.carbon + amount);
@@ -657,27 +846,27 @@ contract MonopolyCore {
         return pools[roomId][pool];
     }
 
-    function _buy(uint256 roomId, uint8 pool, PlayerState storage p, uint256 amount, uint256 maxCost) internal {
+    function _buy(uint256 roomId, uint8 pool, address who, uint256 amount, uint256 maxCost) internal {
         uint256 cost = quoteBuy(roomId, pool, amount);
         if (cost > maxCost) revert Slippage(maxCost, cost);
-        _spend(p, cost);
+        _spend(states[roomId][who], cost);
         Pool storage pl = pools[roomId][pool];
         pl.carbon -= amount;
         pl.chips += cost;
-        carbon.gameTransfer(address(this), msg.sender, amount);
-        emit CarbonTraded(roomId, msg.sender, pool, true, amount, cost);
+        carbon.gameTransfer(address(this), who, amount);
+        emit CarbonTraded(roomId, who, pool, true, amount, cost);
     }
 
-    function _sell(uint256 roomId, uint8 pool, PlayerState storage p, uint256 amount, uint256 minGain) internal {
+    function _sell(uint256 roomId, uint8 pool, address who, uint256 amount, uint256 minGain) internal {
         uint256 gain = quoteSell(roomId, pool, amount);
-        if (carbon.balanceOf(msg.sender) < amount) revert InsufficientCarbon();
+        if (carbon.balanceOf(who) < amount) revert InsufficientCarbon();
         if (gain < minGain) revert Slippage(minGain, gain);
-        carbon.gameTransfer(msg.sender, address(this), amount);
+        carbon.gameTransfer(who, address(this), amount);
         Pool storage pl = pools[roomId][pool];
         pl.carbon += amount;
         pl.chips -= gain;
-        p.chips += gain;
-        emit CarbonTraded(roomId, msg.sender, pool, false, amount, gain);
+        states[roomId][who].chips += gain;
+        emit CarbonTraded(roomId, who, pool, false, amount, gain);
     }
 
     // ───────────────────────── 碳權閃電貸 ─────────────────────────
@@ -692,6 +881,7 @@ contract MonopolyCore {
         playing(roomId)
         notPaused(roomId)
         onlyJoined(roomId)
+        countsAsAction(roomId)
     {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
@@ -708,8 +898,8 @@ contract MonopolyCore {
 
         for (uint256 i = 0; i < actions.length; i++) {
             CarbonAction calldata a = actions[i];
-            if (a.op == CarbonOp.Buy) _buy(roomId, a.pool, p, a.amount, a.limit);
-            else _sell(roomId, a.pool, p, a.amount, a.limit);
+            if (a.op == CarbonOp.Buy) _buy(roomId, a.pool, msg.sender, a.amount, a.limit);
+            else _sell(roomId, a.pool, msg.sender, a.amount, a.limit);
         }
 
         uint256 carbonAfter = carbon.balanceOf(msg.sender);
@@ -773,33 +963,38 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 內部工具 ─────────────────────────
-    function _resolveTile(uint256 roomId, Room storage r, PlayerState storage p, uint8 tile, uint256 rnd)
-        internal
-    {
+    function _resolveTile(
+        uint256 roomId,
+        Room storage r,
+        PlayerState storage p,
+        address who,
+        uint8 tile,
+        uint256 rnd
+    ) internal {
         (TileKind kind,,) = tileInfo(tile);
         if (kind == TileKind.Property) {
             address owner = r.owners[tile];
-            if (owner != address(0) && owner != msg.sender) {
+            if (owner != address(0) && owner != who) {
                 uint256 rent = rentOf(roomId, tile);
                 if (rent > p.chips) rent = p.chips; // MVP：付不出來就付光（尚未實作破產）
                 p.chips -= rent;
                 states[roomId][owner].chips += rent;
-                emit RentPaid(roomId, msg.sender, owner, rent);
+                emit RentPaid(roomId, who, owner, rent);
                 _checkWin(roomId, r, owner);
             }
         } else if (kind == TileKind.Factory) {
-            _addSmoke(roomId, p, msg.sender, SMOKE_FACTORY);
+            _addSmoke(roomId, p, who, SMOKE_FACTORY);
         } else if (kind == TileKind.CarbonTax) {
             uint256 tax = p.smoke * 10;
             if (tax > p.chips) tax = p.chips;
             p.chips -= tax;
-            emit RentPaid(roomId, msg.sender, address(0), tax);
+            emit RentPaid(roomId, who, address(0), tax);
         } else if (kind == TileKind.Chance) {
             uint8 card = uint8(rnd % 3);
             if (card == 0) p.chips += 800; // 綠色補助金
             else if (card == 1) p.chips = p.chips > 500 ? p.chips - 500 : 0; // 環境罰款
-            else _addSmoke(roomId, p, msg.sender, 15); // 工廠外洩
-            emit ChanceDrawn(roomId, msg.sender, card);
+            else _addSmoke(roomId, p, who, 15); // 工廠外洩
+            emit ChanceDrawn(roomId, who, card);
         }
     }
 
@@ -808,6 +1003,7 @@ contract MonopolyCore {
         if (r.status != Status.Playing) return; // 淨零勝利
         r.rolled = false;
         r.upgraded = false;
+        r.acted = false;
         r.turnStartedAt = uint64(block.timestamp);
         uint8 next = r.currentIdx + 1;
         if (next >= r.players.length) {
@@ -943,7 +1139,7 @@ contract MonopolyCore {
 
     // ───────────────────────── 棋盤定義（純函式，前端也會呼叫） ─────────────────────────
     /// @notice 24 格：4 個角落 + 2 格機會 + 18 塊綠能保護區（6 色系 × 3 塊）
-    function tileInfo(uint8 tile) public pure returns (TileKind kind, uint8 group, uint256 price) {
+    function tileInfo(uint8 tile) internal pure returns (TileKind kind, uint8 group, uint256 price) {
         if (tile == 0) return (TileKind.Start, 0, 0);
         if (tile == 6) return (TileKind.Factory, 0, 0);
         if (tile == 12) return (TileKind.Council, 0, 0);
@@ -963,7 +1159,7 @@ contract MonopolyCore {
     }
 
     /// @notice 目前地價：買地時是基礎價，之後每次易手漲 TAKEOVER_PCT%；無主地回傳基礎價
-    function landPrice(uint256 roomId, uint8 tile) public view returns (uint256) {
+    function landPrice(uint256 roomId, uint8 tile) internal view returns (uint256) {
         uint256 price = rooms[roomId].prices[tile];
         if (price > 0) return price;
         (,, uint256 base) = tileInfo(tile);
@@ -971,7 +1167,7 @@ contract MonopolyCore {
     }
 
     /// @notice 地塊目前價值：目前地價加上累計升級金額，每次升級投入升級前價值的一半
-    function tileValue(uint256 roomId, uint8 tile) public view returns (uint256 value) {
+    function tileValue(uint256 roomId, uint8 tile) internal view returns (uint256 value) {
         value = landPrice(roomId, tile);
         uint8 level = rooms[roomId].levels[tile];
         for (uint8 i = 1; i < level; i++) {
@@ -980,7 +1176,7 @@ contract MonopolyCore {
     }
 
     /// @notice 過路費 = 目前地價 ÷ 5 × 等級
-    function rentOf(uint256 roomId, uint8 tile) public view returns (uint256) {
+    function rentOf(uint256 roomId, uint8 tile) internal view returns (uint256) {
         return (landPrice(roomId, tile) / 5) * rooms[roomId].levels[tile];
     }
 
@@ -1014,6 +1210,11 @@ contract MonopolyCore {
             r.players,
             r.upgraded
         );
+    }
+
+    /// @notice 這回合的期限，以及目前玩家是否操作過（只能在遊戲開始後呼叫）
+    function getTurn(uint256 roomId) external view returns (uint256 deadline, bool acted) {
+        return (turnDeadline(roomId), rooms[roomId].acted);
     }
 
     /// @notice 是否暫停中、暫停的時間點（前端用來停住計時器）
@@ -1057,7 +1258,7 @@ contract MonopolyCore {
         return states[roomId][who].joined;
     }
 
-    function playerCount(uint256 roomId) external view returns (uint256) {
+    function playerCount(uint256 roomId) internal view returns (uint256) {
         return rooms[roomId].players.length;
     }
 
