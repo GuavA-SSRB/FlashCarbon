@@ -11,7 +11,11 @@ export const WIN_TYPES = [
   "資本家路線：松果達到 12,000",
   "淨零霸主路線：淨零進度達到 40 片（抵銷黑煙用掉的碳權不算），而且最近 4 回合有 3 回合 0 黑煙",
   "20 回合結束：資金最多",
+  "房主提前結束：不判勝負", // 對應合約 WinType.EndedEarly
+  "全員離線，自動結束：不判勝負", // 對應合約 WinType.AllAway
 ];
+export const ENDED_EARLY = 4;
+export const ALL_AWAY = 5;
 
 /// 和合約 NET_ZERO_WINDOW / NET_ZERO_CLEAN / WIN_RETIRED / WIN_CHIPS / FUEL_SMOKE / SMOKE_CUT_PER_RETIRE 一致
 export const NET_ZERO_WINDOW = 4;
@@ -405,6 +409,8 @@ function describe(name: string, args: any, g: GameView): string {
     case "Resumed":
       return `▶ 房主繼續遊戲（暫停了 ${args.pausedFor} 秒，回合剩餘時間接著算）`;
     case "GameFinished":
+      if (Number(args.winType) === ENDED_EARLY) return "🏁 房主提前結束遊戲（不判勝負）";
+      if (Number(args.winType) === ALL_AWAY) return "🏁 全員離線，遊戲自動結束（不判勝負）";
       return `🏆 ${n(args.winner)} 獲勝！`;
     default:
       return "";

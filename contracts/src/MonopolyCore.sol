@@ -93,7 +93,9 @@ contract MonopolyCore {
         None,
         Capitalist, // 資金達到 12,000
         NetZero, // 淨零進度達到 40 片（抵銷黑煙用掉的不算），且近期維持 0 黑煙
-        RoundLimit // 20 回合到了，資金最多者獲勝
+        RoundLimit, // 20 回合到了，資金最多者獲勝
+        EndedEarly, // 房主提前結束：不判勝負（winner 是 0）
+        AllAway // 全員離線，自動結束：不判勝負（winner 是 0）
     }
 
     /// @notice 保護區特化：買地時選定，之後不能更改
@@ -392,6 +394,14 @@ contract MonopolyCore {
         emit Resumed(roomId, pausedFor);
     }
 
+    /// @notice 房主提前結束遊戲（暫停中也可以）：不判勝負，之後所有遊戲行動都會 revert WrongStatus。
+    function endGame(uint256 roomId) external playing(roomId) {
+        Room storage r = rooms[roomId];
+        if (msg.sender != r.host) revert NotHost();
+        r.paused = false;
+        _finish(roomId, r, address(0), WinType.EndedEarly);
+    }
+
     // ───────────────────────── 回合流程 ─────────────────────────
     /// @notice 擲骰：先領保護區產出，再排放燃料黑煙，然後移動並結算落點
     function rollDice(uint256 roomId)
@@ -573,7 +583,9 @@ contract MonopolyCore {
     function _skipTurn(uint256 roomId, Room storage r) internal {
         address who = r.players[r.currentIdx];
         if (states[roomId][who].away) {
-            _botTurn(roomId, r, who);
+            // 全員離線就直接結束、不判勝負，不讓 BOT 互相對打到分出勝負
+            if (_allAway(roomId, r)) _finish(roomId, r, address(0), WinType.AllAway);
+            else _botTurn(roomId, r, who);
             return;
         }
         if (!r.acted) _markAway(roomId, who); // 這回合先直接結束，下次輪到才由 BOT 接手
@@ -662,6 +674,13 @@ contract MonopolyCore {
         if (!p.away) return;
         p.away = false;
         emit PlayerBack(roomId, msg.sender);
+    }
+
+    function _allAway(uint256 roomId, Room storage r) internal view returns (bool) {
+        for (uint256 i = 0; i < r.players.length; i++) {
+            if (!states[roomId][r.players[i]].away) return false;
+        }
+        return true;
     }
 
     function _markAway(uint256 roomId, address who) internal {

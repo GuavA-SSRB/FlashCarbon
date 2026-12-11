@@ -267,6 +267,19 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "endGame",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "endTurn",
     "inputs": [
       {

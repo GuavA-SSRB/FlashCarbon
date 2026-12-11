@@ -34,6 +34,8 @@ input { width: 90px; }
 .card h2, .card h3 { margin: 0 0 8px; }
 .lobby { max-width: 560px; margin: 40px auto; }
 .lobby ul { padding-left: 0; list-style: none; }
+table.assets { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.assets th, table.assets td { padding: 4px 6px; border-bottom: 1px solid #e2e8dd; text-align: left; }
 fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .muted { color: var(--muted); }
