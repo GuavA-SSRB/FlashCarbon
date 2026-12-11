@@ -77,9 +77,21 @@ describe("balanceNotes", () => {
   });
 
   it("黑煙王重稅：黑煙王寫在前面，其他人平分", () => {
-    const events = [ev("BillApplied", { bill: 0, target: bob, amount: 1000n })];
+    const events = [ev("BillPaid", { from: bob, to: [alice, carol], each: 500n })];
     const notes = balanceNotes(events, bal(1000n, 4000n, 2000n), bal(1500n, 3000n, 2500n), players, name);
     expect(notes).toEqual(["（松果 4000 → 3000；Alice 1000 → 1500、Carol 2000 → 2500）"]);
+  });
+
+  it("國庫撥款：沒有付款人，每個領到的人各自標示", () => {
+    const events = [ev("BillPaid", { from: ZERO, to: [alice, bob, carol], each: 1000n })];
+    const notes = balanceNotes(events, bal(0n, 100n, 200n), bal(1000n, 1100n, 1200n), players, name);
+    expect(notes).toEqual(["（松果 0 → 1000；Bob 100 → 1100、Carol 200 → 1200）"]);
+  });
+
+  it("強制徵收：地主拿回目前價值", () => {
+    const events = [ev("TileSeized", { owner: bob, tile: 5, value: 1500n })];
+    const notes = balanceNotes(events, bal(0n, 5000n, 0n), bal(0n, 6500n, 0n), players, name);
+    expect(notes).toEqual(["（松果 5000 → 6500）"]);
   });
 
   it("閃電貸算不出每一步：改在最後一行列出所有變動的人", () => {

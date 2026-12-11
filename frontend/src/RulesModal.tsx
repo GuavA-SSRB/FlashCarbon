@@ -1,7 +1,7 @@
 // 遊戲內「📖 規則」按鈕與說明視窗。數字一律從常數讀，規則改了這裡會跟著變；
 // 文字敘述（不是數字的部分）改規則時要對照 README「目前實作的規則」和 HOW_TO_PLAY.md。
 import { useEffect, useState } from "react";
-import { COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
+import { BILLS, COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
 import {
   AWAY_TIMEOUT,
   BOT_SMOKE_TARGET,
@@ -13,10 +13,7 @@ import {
   FLASH_RATE_GROUP,
   GO_SALARY,
   GROUP_BONUS,
-  HEAVY_TAX_PCT,
   IDLE_TIMEOUT,
-  LEVY_PER_SMOKE,
-  LEVY_TURNS,
   MAX_BUYBACKS,
   MAX_LEVEL,
   MAX_ROUNDS,
@@ -28,7 +25,6 @@ import {
   START_CHIPS,
   START_SMOKE,
   TAKEOVER_PCT,
-  VOTE_EVERY,
   fmt,
 } from "./rules";
 import {
@@ -205,14 +201,16 @@ function RulesContent() {
         <h3>🏛️ 森林議會</h3>
         <ul>
           <li>
-            第 {VOTE_EVERY}、{VOTE_EVERY * 2}、{VOTE_EVERY * 3}… 回合可以提案（每回合一案），票數 = 1 + 淨零進度。所有玩家完成該輪後自動結算，贊成比反對多才執行。
+            每一輪結束時，議會從下面 {BILLS.length} 個法案隨機提出一個，下一輪大家投票。票數 = 1 + 淨零進度。
           </li>
           <li>
-            重稅：黑煙最高的人被徵收 {HEAVY_TAX_PCT.toString()}% 松果，平分給其他人（最高的不只一人時不徵收）。
+            贊成超過全體票數一半就立即生效，反對達到一半就立即否決；都沒有的話這一輪結束時結算，離線還沒投的票算贊成，贊成比反對多才生效。
           </li>
-          <li>
-            全面碳稅：每個人接下來 {LEVY_TURNS} 個自己的回合，回合結束時繳「黑煙 × {LEVY_PER_SMOKE.toString()}」松果。
-          </li>
+          {BILLS.map((b) => (
+            <li key={b.name}>
+              {b.name}：{b.desc}。
+            </li>
+          ))}
         </ul>
       </section>
     </div>
