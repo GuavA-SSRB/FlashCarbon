@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { COMMERCE_YIELD_PCT, ECO_YIELD, POOLS, SKILLS, TILES } from "./board";
 import {
+  AWAY_TIMEOUT,
   CARBON_FLASH_FEE,
   CARBON_TAX_PER_SMOKE,
   CHANCE,
@@ -12,6 +13,7 @@ import {
   GO_SALARY,
   GROUP_BONUS,
   HEAVY_TAX_PCT,
+  IDLE_TIMEOUT,
   LEVY_PER_SMOKE,
   LEVY_TURNS,
   MAX_BUYBACKS,
@@ -60,8 +62,8 @@ export function RulesButton() {
         📖 規則
       </button>
       {open && (
-        <div className="rules-overlay" onClick={() => setOpen(false)}>
-          <div className="rules-modal" role="dialog" aria-label="遊戲規則" onClick={(e) => e.stopPropagation()}>
+        <div className="rules-overlay" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <div className="rules-modal" role="dialog" aria-label="遊戲規則">
             <div className="rules-head">
               <h2>📖 遊戲規則</h2>
               <button className="secondary" onClick={() => setOpen(false)}>
@@ -102,7 +104,10 @@ function RulesContent() {
           </li>
           <li>經過起點 +{fmt(GO_SALARY)} 松果。</li>
           <li>
-            每回合 {TURN_TIMEOUT} 秒，超時會自動換人。
+            每回合 {TURN_TIMEOUT} 秒，超時會自動換人。輪到你之後 {IDLE_TIMEOUT} 秒內沒有點任何按鈕或選單，會被標為離線並跳過。
+          </li>
+          <li>
+            遊戲中按「登出」或「回大廳」立刻算離線。離線的人輪到時只等 {AWAY_TIMEOUT} 秒；重新連線、按「我回來了」或做任何操作就恢復，座位和資產都會保留。
           </li>
           <li>
             格子：🏭 黑煙工廠 黑煙 +{SMOKE_FACTORY.toString()}；🧾 碳稅局 繳「黑煙 × {CARBON_TAX_PER_SMOKE.toString()}」松果；❓ 機會 +

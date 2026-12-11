@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Address } from "viem";
 import {
   accountOf,
@@ -11,6 +11,7 @@ import {
   MAX_NICKNAME_BYTES,
   MIN_PASSWORD,
   myAddress,
+  mySigner,
   publicClient,
   restoreSeat,
   send,
@@ -35,6 +36,7 @@ import {
 import { previewFlashCombo, validTargets, type SkillSlot } from "./flashPreview";
 import { RulesButton } from "./RulesModal";
 import {
+  AWAY_TIMEOUT,
   CARBON_FLASH_FEE,
   FLASH_MAX_BORROW,
   FLASH_RATE,
@@ -47,7 +49,6 @@ import {
 } from "./rules";
 import {
   MAX_PLAYERS,
-  TURN_TIMEOUT,
   maxIn,
   minOut,
   NET_ZERO_CLEAN,
@@ -59,6 +60,7 @@ import {
   quoteBuy,
   quoteSell,
   short,
+  STATUS,
   useGame,
   WIN_CHIPS,
   WIN_RETIRED,
@@ -84,6 +86,25 @@ function readRollbacks(room: bigint) {
   }
 }
 
+const IDLE_WARNING = 20; // 剩幾秒時提醒玩家快被標離線
+
+const secondsLeft = (game: GameView) => Math.max(0, game.turnDeadline - game.chainTime);
+
+/// 需要回報「我還在」：被標離線，或輪到自己但這回合還沒操作
+async function needsCheckIn(roomId: bigint, who: Address): Promise<boolean> {
+  const [, status, currentIdx, , , , , , players] = await publicClient.readContract({
+    ...core,
+    functionName: "getRoom",
+    args: [roomId],
+  });
+  if (STATUS[status] !== "Playing" || !players.includes(who)) return false;
+  const [player, [, acted]] = await Promise.all([
+    publicClient.readContract({ ...core, functionName: "getPlayer", args: [roomId, who] }),
+    publicClient.readContract({ ...core, functionName: "getTurn", args: [roomId] }),
+  ]);
+  return player.away || (players[currentIdx] === who && !acted);
+}
+
 /// 切換房間時讀回這個分頁在該房間的身分（沒有就是觀戰）
 function seatFor(roomId: bigint | null): Address | undefined {
   restoreSeat(roomId);
@@ -98,20 +119,64 @@ export default function App() {
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const { game, logs, error } = useGame(roomId);
   const sending = useRef(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const lastAutoAttempt = useRef<{ key: string; at: number } | null>(null);
+
+  /// 這個分頁的交易一筆一筆送，避免背景的離線回報和玩家操作搶同一個 nonce
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = queue.current.then(task);
+    queue.current = result.catch(() => {});
+    return result;
+  }
+
+  /// 在背景回報「我還在」。排到時重讀鏈上狀態，前面的操作已經算數就不多送一筆
+  function checkIn(id: bigint) {
+    const signer = mySigner();
+    if (!signer) return;
+    enqueue(async () => {
+      if (await needsCheckIn(id, signer.address)) {
+        await send({ ...core, functionName: "checkIn", args: [id] }, signer);
+      }
+    }).catch(() => { /* 沒送成功就維持離線，玩家可以再點一次 */ });
+  }
+
+  /// 登出或回大廳時在背景標為離線，不擋住離開；送失敗的話由回合逾時判斷補上
+  function announceAway(id: bigint) {
+    const signer = mySigner();
+    if (!signer) return;
+    enqueue(() => send({ ...core, functionName: "leaveTable", args: [id] }, signer)).catch(() => {
+      /* 遊戲還沒開始或已經結束時合約會拒絕，不用處理 */
+    });
+  }
+
+  /// 輪到自己還沒操作，或已經被標離線時，點任何按鈕或選單都算「我還在」
+  function onAnyClick(e: MouseEvent) {
+    const target = e.target as Element;
+    // 標題列只有「登出」「回大廳」，那是離開，不是回來
+    if (target.closest("header") || !target.closest("button, select, input, summary, .tile")) return;
+    if (roomId === null || !me || game?.status !== "Playing") return;
+    const myTurn = game.players[game.currentIdx]?.address === me;
+    const away = game.players.some((p) => p.address === me && p.away);
+    if (away || (myTurn && !game.acted)) checkIn(roomId);
+  }
+
+  // 入座、重新連線、從大廳回房或重新整理時，自動取消離線
+  useEffect(() => {
+    if (ready && me && roomId !== null) checkIn(roomId);
+  }, [ready, me, roomId]);
 
   useEffect(() => {
     if (!ready || busy || sending.current || roomId === null || game?.status !== "Playing") return;
     if (!me || !game.players.some((p) => p.address === me)) return;
 
-    if (game.chainTime < game.turnStartedAt + TURN_TIMEOUT) return;
+    if (game.chainTime < game.turnDeadline) return;
 
     const key = [roomId, game.round, game.currentIdx].join(":");
     if (lastAutoAttempt.current?.key === key && Date.now() - lastAutoAttempt.current.at < 3000) return;
     lastAutoAttempt.current = { key, at: Date.now() };
     sending.current = true;
     setBusy(true);
-    send({ ...core, functionName: "advanceIfReady", args: [roomId, game.round, game.currentIdx] })
+    enqueue(() => send({ ...core, functionName: "advanceIfReady", args: [roomId, game.round, game.currentIdx] }))
       .catch(() => { /* 暫時連線失敗時，後續輪詢會重試。 */ })
       .finally(() => {
         sending.current = false;
@@ -128,14 +193,18 @@ export default function App() {
     checkChain()
       .then(() => setReady(true))
       .catch((e) => setToast({ ok: false, text: `連不到本機鏈 (Anvil)：${e.message}` }));
+  }, []);
+
+  useEffect(() => {
     const onHash = () => {
       const id = readHashRoom();
+      if (roomId !== null && id !== roomId) announceAway(roomId);
       setRoomId(id);
       setMe(seatFor(id));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [roomId]);
 
   /// 所有按鈕共用：送交易、顯示結果、統計閃電貸回滾次數
   async function act(label: string, fn: () => Promise<unknown>) {
@@ -144,7 +213,7 @@ export default function App() {
     setBusy(true);
     setToast(null);
     try {
-      await fn();
+      await enqueue(fn);
       setToast({ ok: true, text: `${label} 成功` });
     } catch (e) {
       const { name, text } = explainError(e);
@@ -215,7 +284,7 @@ export default function App() {
   const myNickname = game?.players.find((p) => p.address === me)?.nickname;
 
   return (
-    <div className="app">
+    <div className="app" onClick={onAnyClick}>
       <header>
         <h1>🌲 FlashCarbon 碳權博弈大富翁</h1>
         <div className="me">
@@ -225,7 +294,13 @@ export default function App() {
               {me ? (
                 <>
                   你是 <b>{myNickname ?? short(me)}</b>{" "}
-                  <button className="link" onClick={() => signOut(roomId)}>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      announceAway(roomId);
+                      signOut(roomId);
+                    }}
+                  >
                     登出
                   </button>
                 </>
@@ -385,7 +460,7 @@ function Table(props: { game: GameView; roomId: bigint; busy: boolean; act: Act;
 
 function Board({ game, selected, onSelect }: { game: GameView; selected: number | null; onSelect: (t: number) => void }) {
   const cur = game.players[game.currentIdx];
-  const left = Math.max(0, game.turnStartedAt + TURN_TIMEOUT - game.chainTime);
+  const left = secondsLeft(game);
 
   return (
     <div className="board">
@@ -490,6 +565,7 @@ function Players({ game }: { game: GameView }) {
           <div key={p.address} className={`player ${i === game.currentIdx ? "active" : ""}`}>
             <div>
               <span className="dot" style={{ background: PLAYER_COLORS[i] }} /> <b>{playerName(game, p.address)}</b>
+              {p.away && <span className="pill">📴 離線</span>}
             </div>
             <div title="松果／資本家勝利門檻（松果達到門檻立刻獲勝）">
               🌰 {p.chips.toLocaleString("en-US")}/{WIN_CHIPS.toLocaleString("en-US")}
@@ -530,7 +606,8 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   const [spec, setSpec] = useState(0);
   // 升級送出後到下次輪詢更新前，鏈上的 upgraded 還是舊的，先在前端記住這回合已升級
   const [upgradeSentTurn, setUpgradeSentTurn] = useState<string | null>(null);
-  const canAct = myTurn && game.chainTime < game.turnStartedAt + TURN_TIMEOUT;
+  const left = secondsLeft(game);
+  const canAct = myTurn && left > 0;
 
   if (!me) return <div className="card">你在觀戰中（不是這個房間的玩家）。</div>;
 
@@ -559,6 +636,17 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
   return (
     <div className="card actions">
       <h3>{myTurn ? "👉 輪到你了" : "等待其他玩家…（仍可交易碳權、投票）"}</h3>
+      {me.away && (
+        <div className="toast bad">
+          你被標為離線，輪到你時只等 {AWAY_TIMEOUT} 秒。{" "}
+          <button disabled={busy} onClick={() => act("回到遊戲", c("checkIn", [roomId]))}>
+            👋 我回來了
+          </button>
+        </div>
+      )}
+      {canAct && !me.away && !game.acted && left <= IDLE_WARNING && (
+        <div className="toast bad">再 {left} 秒沒有操作，就會被標為離線並跳過！</div>
+      )}
       {locked && (
         <div className="toast bad">黑煙超過 {SMOKE_LOCK.toString()}，擲骰和技能組合技被鎖定！買入碳權並銷毀、用碳權閃電貸自救，或直接結束回合。</div>
       )}

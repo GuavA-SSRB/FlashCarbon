@@ -603,30 +603,156 @@ contract FlashCarbonTest is Test {
         assertEq(core.rentOf(room, T5), 288 * 2);
     }
 
-    // ───────────── 回合超時 ─────────────
+    // ───────────── 回合超時與離線 ─────────────
 
-    function test_SkipTurnAfterTimeout() public {
+    function _currentIdx() internal view returns (uint8 idx) {
+        (,, idx,,,,,,,) = core.getRoom(room);
+    }
+
+    /// @notice 一直沒操作：60 秒後可以跳過，並標為離線；重複的過期請求不會多跳一位
+    function test_IdlePlayerSkippedAndMarkedAway() public {
         uint256 start = vm.getBlockTimestamp();
-        vm.warp(start + 119);
+        vm.warp(start + 59);
         vm.prank(bob);
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
         core.skipTurn(room);
         vm.prank(bob);
         core.advanceIfReady(room, 1, 0);
-        (,, uint8 idx,,,,,,,) = core.getRoom(room);
-        assertEq(idx, 0);
+        assertEq(_currentIdx(), 0);
 
-        vm.warp(start + 120);
+        vm.warp(start + 60);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TurnExpired.selector));
         core.rollDice(room);
+        vm.expectEmit(address(core));
+        emit MonopolyCore.PlayerAway(room, alice);
         vm.prank(bob);
         core.advanceIfReady(room, 1, 0);
+        assertTrue(core.getPlayer(room, alice).away);
+
         vm.warp(start + 240);
         vm.prank(carol);
         core.advanceIfReady(room, 1, 0);
-        (,, idx,,,,,,,) = core.getRoom(room);
-        assertEq(idx, 1);
+        assertEq(_currentIdx(), 1);
+        assertFalse(core.getPlayer(room, bob).away);
+    }
+
+    /// @notice 操作過的回合上限是 120 秒；超時照樣跳過，但不算離線
+    function test_ActedPlayerGetsFullTurn() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.prank(alice);
+        core.rollDice(room);
+        vm.warp(start + 119);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.TimeoutNotReached.selector));
+        core.skipTurn(room);
+
+        vm.warp(start + 120);
+        vm.prank(bob);
+        core.skipTurn(room);
+        assertEq(_currentIdx(), 1);
+        assertFalse(core.getPlayer(room, alice).away);
+        (uint256 deadline, bool acted) = core.getTurn(room);
+        assertFalse(acted, "reset for the next player");
+        assertEq(deadline, start + 120 + 60);
+    }
+
+    /// @notice 交易碳權、銷毀和 checkIn 也算操作；但只有目前玩家的操作會延長回合
+    function test_TradingAndCheckInCountAsAction() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.prank(bob);
+        core.buyCarbon(room, 1, type(uint256).max);
+        (uint256 deadline, bool acted) = core.getTurn(room);
+        assertFalse(acted, "bob is not the current player");
+        assertEq(deadline, start + 60);
+
+        uint256 snapshot = vm.snapshotState();
+        core.h_setSmoke(room, alice, 120); // 碳債鎖定時買碳權自救，不能被當成離線
+        vm.prank(alice);
+        core.buyCarbon(room, 1, type(uint256).max);
+        (deadline, acted) = core.getTurn(room);
+        assertTrue(acted);
+        assertEq(deadline, start + 120);
+
+        vm.revertToState(snapshot);
+        core.h_giveCarbon(alice, 1);
+        vm.prank(alice);
+        core.retireCarbon(room, 1);
+        (, acted) = core.getTurn(room);
+        assertTrue(acted);
+
+        vm.revertToState(snapshot);
+        vm.startPrank(alice);
+        core.checkIn(room);
+        vm.warp(start + 50);
+        core.checkIn(room);
+        vm.stopPrank();
+        (deadline, acted) = core.getTurn(room);
+        assertTrue(acted);
+        assertEq(deadline, start + 120, "checking in again does not extend the turn");
+    }
+
+    /// @notice 主動離開立刻標離線，輪到時只等 15 秒；回來後恢復正常期限
+    function test_LeaveTableAndComeBack() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.expectEmit(address(core));
+        emit MonopolyCore.PlayerAway(room, bob);
+        vm.prank(bob);
+        core.leaveTable(room);
+        assertTrue(core.getPlayer(room, bob).away);
+
+        core.h_land(room, alice, 0);
+        vm.prank(alice);
+        core.endTurn(room);
+        (uint256 deadline,) = core.getTurn(room);
+        assertEq(deadline, start + 15);
+
+        uint256 snapshot = vm.snapshotState();
+        vm.warp(start + 15);
+        vm.prank(carol);
+        core.skipTurn(room);
+        assertEq(_currentIdx(), 2);
+        assertTrue(core.getPlayer(room, bob).away);
+
+        vm.revertToState(snapshot);
+        vm.expectEmit(address(core));
+        emit MonopolyCore.PlayerBack(room, bob);
+        vm.prank(bob);
+        core.checkIn(room);
+        assertFalse(core.getPlayer(room, bob).away);
+        (deadline,) = core.getTurn(room);
+        assertEq(deadline, start + 120);
+    }
+
+    /// @notice 自己的回合操作到一半離開，也改用離線的 15 秒期限，不讓大家等滿 120 秒
+    function test_LeavingMidTurnShortensDeadline() public {
+        uint256 start = vm.getBlockTimestamp();
+        vm.startPrank(alice);
+        core.rollDice(room);
+        vm.warp(start + 20);
+        core.leaveTable(room);
+        vm.stopPrank();
+        vm.prank(bob);
+        core.skipTurn(room);
+        assertEq(_currentIdx(), 1);
+    }
+
+    function test_PresenceOnlyForPlayersInGame() public {
+        address stranger = makeAddr("stranger");
+        vm.startPrank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotJoined.selector));
+        core.checkIn(room);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotJoined.selector));
+        core.leaveTable(room);
+        vm.stopPrank();
+
+        uint256 lobby = _create(alice, "alice");
+        vm.startPrank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
+        core.checkIn(lobby);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.WrongStatus.selector));
+        core.leaveTable(lobby);
+        vm.stopPrank();
     }
 
     // ───────────── 閃電貸：原子性回滾 ─────────────

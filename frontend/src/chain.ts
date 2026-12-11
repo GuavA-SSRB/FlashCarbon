@@ -63,6 +63,11 @@ export function myAddress(): Address | undefined {
   return seat?.address;
 }
 
+/// 這個分頁目前的玩家錢包。交易要排隊、送出時可能已經離開座位的話，先用這個取出來再傳給 send
+export function mySigner(): PrivateKeyAccount | null {
+  return seat;
+}
+
 /// 進入房間時呼叫：讀回這個分頁之前在這個房間的身分
 export function restoreSeat(roomId: bigint | null) {
   seat = null;
