@@ -43,7 +43,7 @@ export interface PlayerView {
   levyTurnsLeft: number; // 全面碳稅還要繳幾個回合
   yieldCarbon: bigint; // 下次擲骰前產出的碳權
   yieldChips: bigint; // 下次擲骰前產出的松果
-  away: boolean; // 離線：閒置被跳過或主動離開
+  away: boolean; // 離線：閒置被跳過或主動離開，由 BOT 代打
 }
 
 export interface ProposalView {
@@ -381,7 +381,9 @@ function describe(name: string, args: any, g: GameView): string {
     case "CarbonRetired":
       return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權（淨零進度 +${args.counted}）`;
     case "PlayerAway":
-      return `📴 ${n(args.player)} 離線`;
+      return `📴 ${n(args.player)} 離線，之後由 BOT 代打`;
+    case "BotTurn":
+      return `🤖 BOT 替 ${n(args.player)} 走這回合`;
     case "PlayerBack":
       return `👋 ${n(args.player)} 回來了`;
     case "TurnEnded":

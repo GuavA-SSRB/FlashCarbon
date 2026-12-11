@@ -53,6 +53,8 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 - 淨零勝利只在自己的回合結束時（`_settleTurnEnd`，含被跳過的回合）判定；資本家勝利在 `_checkWin` 隨時判定。新增會讓松果增加的行動時，記得呼叫 `_checkWin`。
 - 碳債鎖定（黑煙 > `SMOKE_LOCK`）時只能交易、銷毀碳權、用碳權閃電貸或結束回合；新增「目前玩家的主動行動」時，要決定是否也受鎖定限制。
 - 新增玩家的主動行動時，要加上 `countsAsAction`，否則正在操作的人會被當成離線。回合期限一律用 `turnDeadline`（離線 15 秒、沒操作 60 秒、操作過 120 秒），不要自己用 `turnStartedAt` 加秒數。
+- BOT 代打（`_botTurn`）和玩家共用同一套內部函式（`_roll`、`_buyTile`、`_upgrade`、`_buy`、`_sell`、`_retire`），這些函式一律用參數 `who`，不要用 `msg.sender`（BOT 回合的 `msg.sender` 是觸發的人）。BOT 的每一步都要先確認做得到，revert 會讓遊戲卡住；改了要確認 `testFuzz_BotTurnAlwaysCompletes` 仍然通過。
+- `MonopolyCore` 已經接近 EIP-170 的 24,576 位元組上限，超過就不能部署（測試不會擋）。改完用 `node scripts/foundry.mjs forge build --sizes` 檢查。
 - 合約之間的權限：`CarbonToken` 只聽 `MonopolyCore`（`setGame`），法案只能由 `GreenDAO` 呼叫（`NotDao`）。
 
 ## 前端慣例
