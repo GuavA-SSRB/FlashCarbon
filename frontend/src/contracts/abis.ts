@@ -50,19 +50,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "applyHeavyTax",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "buyCarbon",
     "inputs": [
       {
@@ -251,6 +238,99 @@ export const monopolyAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "daoBuyPools",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "daoGiveCarbon",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "from",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "each",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "daoPay",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "from",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "each",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "daoSeize",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "who",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -941,7 +1021,7 @@ export const monopolyAbi = [
   },
   {
     "type": "event",
-    "name": "BillApplied",
+    "name": "BillCarbon",
     "inputs": [
       {
         "name": "roomId",
@@ -950,19 +1030,50 @@ export const monopolyAbi = [
         "internalType": "uint256"
       },
       {
-        "name": "bill",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "target",
+        "name": "from",
         "type": "address",
         "indexed": false,
         "internalType": "address"
       },
       {
-        "name": "amount",
+        "name": "to",
+        "type": "address[]",
+        "indexed": false,
+        "internalType": "address[]"
+      },
+      {
+        "name": "each",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BillPaid",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "from",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address[]",
+        "indexed": false,
+        "internalType": "address[]"
+      },
+      {
+        "name": "each",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -1409,6 +1520,31 @@ export const monopolyAbi = [
   },
   {
     "type": "event",
+    "name": "PoolsBought",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "forest",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "city",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "RentPaid",
     "inputs": [
       {
@@ -1571,6 +1707,37 @@ export const monopolyAbi = [
         "type": "uint8",
         "indexed": false,
         "internalType": "enum MonopolyCore.Spec"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "TileSeized",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "tile",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -2417,13 +2584,78 @@ export const daoAbi = [
   },
   {
     "type": "function",
-    "name": "VOTE_EVERY",
+    "name": "BILL_COUNT",
     "inputs": [],
     "outputs": [
       {
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CLEAN_BONUS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "DIVIDEND",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "HEAVY_TAX_DIV",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SEIZE_CARBON",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "carbon",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract CarbonToken"
       }
     ],
     "stateMutability": "view"
@@ -2440,19 +2672,6 @@ export const daoAbi = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "execute",
-    "inputs": [
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -2542,11 +2761,6 @@ export const daoAbi = [
         "internalType": "uint16"
       },
       {
-        "name": "proposer",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
         "name": "yes",
         "type": "uint256",
         "internalType": "uint256"
@@ -2560,33 +2774,14 @@ export const daoAbi = [
         "name": "executed",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "passed",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "propose",
-    "inputs": [
-      {
-        "name": "roomId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "bill",
-        "type": "uint8",
-        "internalType": "enum GreenDAO.Bill"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -2601,10 +2796,39 @@ export const daoAbi = [
         "name": "round",
         "type": "uint16",
         "internalType": "uint16"
+      },
+      {
+        "name": "rnd",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "openNext",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "totalPower",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "total",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -2659,6 +2883,18 @@ export const daoAbi = [
         "internalType": "uint256"
       },
       {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "bill",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum GreenDAO.Bill"
+      },
+      {
         "name": "passed",
         "type": "bool",
         "indexed": false,
@@ -2688,12 +2924,6 @@ export const daoAbi = [
         "type": "uint8",
         "indexed": false,
         "internalType": "enum GreenDAO.Bill"
-      },
-      {
-        "name": "proposer",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
       },
       {
         "name": "round",
@@ -2737,16 +2967,6 @@ export const daoAbi = [
   },
   {
     "type": "error",
-    "name": "AlreadyExecuted",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AlreadyProposed",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "AlreadyVoted",
     "inputs": []
   },
@@ -2762,28 +2982,12 @@ export const daoAbi = [
   },
   {
     "type": "error",
-    "name": "NotCouncilRound",
-    "inputs": [
-      {
-        "name": "round",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "NotPlayer",
     "inputs": []
   },
   {
     "type": "error",
     "name": "VotingClosed",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "VotingStillOpen",
     "inputs": []
   }
 ] as const;

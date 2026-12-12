@@ -1,5 +1,17 @@
 // 棋盤定義：和 MonopolyCore.tileInfo() 保持一致
-import { ROBIN_HOOD, RUG_PULL, TAKEOVER_PCT, VAMPIRE } from "./rules";
+import {
+  CLEAN_BONUS,
+  DIVIDEND,
+  HEAVY_TAX_PCT,
+  LEVY_PER_SMOKE,
+  LEVY_TURNS,
+  ROBIN_HOOD,
+  RUG_PULL,
+  SEIZE_CARBON,
+  TAKEOVER_PCT,
+  VAMPIRE,
+  fmt,
+} from "./rules";
 
 export type TileKind = "start" | "property" | "chance" | "factory" | "council" | "carbonTax";
 
@@ -122,4 +134,31 @@ export const SKILLS = [
   },
 ];
 
-export const BILLS = ["對黑煙王徵收 25% 重稅", "全面碳稅：3 回合內每人回合結束時繳「黑煙 × 5」"];
+/// 森林議會的法案，順序和 GreenDAO.Bill 一致
+export const BILLS: { name: string; desc: string }[] = [
+  {
+    name: "重稅",
+    desc: `黑煙王（黑煙最高且只有一人）被徵收 ${HEAVY_TAX_PCT}% 松果，平分給其他人`,
+  },
+  {
+    name: "全面碳稅",
+    desc: `接下來 ${LEVY_TURNS} 個自己的回合，每人回合結束時繳「黑煙 × ${LEVY_PER_SMOKE}」松果`,
+  },
+  {
+    name: "強制徵收",
+    desc: `黑煙王價值最高的地改作環保用途：地主拿回目前價值、地變回空地，其他人各得 ${SEIZE_CARBON} 片碳權`,
+  },
+  {
+    name: "國家收購碳權",
+    desc: "議會用國家的錢收購兩個交易所各一半的碳權並銷毀，碳權變貴",
+  },
+  { name: "普發松果", desc: `每人發 ${fmt(DIVIDEND)} 松果` },
+  {
+    name: "碳權分享",
+    desc: "碳權最多的人（只有一人時）分出一半，其他人平分",
+  },
+  {
+    name: "清潔獎勵",
+    desc: `黑煙最低的人領 ${fmt(CLEAN_BONUS)} 松果（同分平分）`,
+  },
+];

@@ -5,7 +5,7 @@
 // 偷偷改了別人的松果，事件裡沒有金額），就改成在這個區塊最後一行列出整體的前後餘額，不亂猜。
 //
 // 每一種會動到松果的事件，算法要和合約一致（MonopolyCore.sol 的 rollDice、_resolveTile、
-// upgradeTile、buyTile、takeoverTile、_buy、_sell、_settleTurnEnd、applyHeavyTax）。
+// upgradeTile、buyTile、takeoverTile、_buy、_sell、_settleTurnEnd、daoPay、daoSeize）。
 
 export const ZERO = "0x0000000000000000000000000000000000000000";
 
@@ -31,11 +31,11 @@ export function touchesChips(e: ChainEvent): boolean {
     case "CarbonTraded":
     case "FlashCombo":
     case "CarbonFlash":
+    case "BillPaid":
+    case "TileSeized":
       return true;
     case "ChanceDrawn":
       return Number(e.args.card) <= 1; // 補助金、罰款；工廠外洩只加黑煙
-    case "BillApplied":
-      return Number(e.args.bill) === 0 && e.args.target !== ZERO;
     default:
       return false;
   }
@@ -82,15 +82,15 @@ function deltas(e: ChainEvent, running: Balances, players: readonly string[]): [
       }
       return [];
     }
-    case "BillApplied": {
-      if (Number(a.bill) !== 0 || a.target === ZERO) return [];
-      // 黑煙王繳 amount，其他人平分（合約用整數除法）
-      const share = a.amount / BigInt(players.length - 1);
-      return [
-        [key(a.target), -(a.amount as bigint)],
-        ...players.filter((p) => key(p) !== key(a.target)).map((p): [string, bigint] => [key(p), share]),
-      ];
+    case "BillPaid": {
+      // 議會法案：from 付給 to 裡的每個人各 each；from 是 0 表示國庫撥款
+      const to = a.to as string[];
+      const each = a.each as bigint;
+      const paid: [string, bigint][] = a.from === ZERO ? [] : [[key(a.from), -each * BigInt(to.length)]];
+      return [...paid, ...to.map((p): [string, bigint] => [key(p), each])];
     }
+    case "TileSeized":
+      return [[key(a.owner), a.value]];
     case "FlashCombo":
     case "CarbonFlash":
       return undefined;

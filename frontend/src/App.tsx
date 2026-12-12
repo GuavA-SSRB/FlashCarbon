@@ -508,7 +508,7 @@ function Board({ game, selected, onSelect }: { game: GameView; selected: number 
       })}
       <div className="center-panel">
         <div className="round">
-          第 {game.round} / 20 回合 {game.round % 3 === 0 && <span className="pill">🏛️ 議會回合</span>}
+          第 {game.round} / 20 回合
         </div>
         {game.status === "Playing" && cur && (
           <>
@@ -849,7 +849,7 @@ function Actions({ game, roomId, busy, act }: { game: GameView; roomId: bigint; 
         <CarbonFlashPanel game={game} me={me} roomId={roomId} busy={busy} act={act} />
       </fieldset>
 
-      <Council game={game} roomId={roomId} busy={busy} act={act} />
+      <Council game={game} busy={busy} act={act} />
     </div>
   );
 }
@@ -1054,54 +1054,44 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
   );
 }
 
-function Council({ game, roomId, busy, act }: { game: GameView; roomId: bigint; busy: boolean; act: Act }) {
+function Council({ game, busy, act }: { game: GameView; busy: boolean; act: Act }) {
   const me = game.players.find((p) => p.address === myAddress())!;
   const power = 1n + me.retired;
-  const d = (fn: string, args: unknown[]) => () => send({ ...dao, functionName: fn as never, args: args as never });
-  const isCouncil = game.round % 3 === 0;
+  const total = game.players.reduce((s, p) => s + 1n + p.retired, 0n);
+  const bill = game.current;
   const bots = game.players.filter((p) => p.away).length;
-  const nextCouncil = Math.ceil(game.round / 3) * 3 || 3;
+  const vote = (support: boolean) => () =>
+    send({ ...dao, functionName: "vote", args: [bill!.id, support] });
 
   return (
-    <details open={isCouncil || !!game.pending}>
+    <details open={!!bill && !bill.executed}>
       <summary>🏛️ 森林議會 DAO（你的投票權重：{power.toString()} = 1 + 淨零進度）</summary>
-      {game.pending && (
-        <div className="row">
-          第 {game.pending.round} 回合的提案「{BILLS[game.pending.bill]}」投票結束：贊成 {game.pending.yes.toString()} / 反對{" "}
-          {game.pending.no.toString()}
-          <button disabled={busy} onClick={() => act("執行法案", d("execute", [game.pending!.id]))}>
-            執行結果
-          </button>
-        </div>
-      )}
-      {!isCouncil ? (
-        <div className="muted">下一次議會在第 {nextCouncil} 回合開放。</div>
-      ) : !game.current ? (
-        <div className="row">
-          提出法案：
-          {BILLS.map((b, i) => (
-            <button key={i} disabled={busy} onClick={() => act("提案", d("propose", [roomId, i]))}>
-              {b}
-            </button>
-          ))}
-        </div>
+      {!bill ? (
+        <div className="muted">每一輪結束時，議會會隨機提出一個法案，下一輪大家投票。</div>
       ) : (
         <div className="row">
-          表決中「{BILLS[game.current.bill]}」：贊成 {game.current.yes.toString()} / 反對 {game.current.no.toString()}
-          {game.current.iVoted ? (
+          第 {bill.round} 回合法案「{BILLS[bill.bill].name}」：{BILLS[bill.bill].desc}。贊成 {bill.yes.toString()} / 反對{" "}
+          {bill.no.toString()}（全體 {total.toString()}）
+          {bill.executed ? (
+            <span className="pill">{bill.passed ? "✅ 已通過並生效" : "❌ 沒有通過"}</span>
+          ) : bill.iVoted ? (
             <span className="muted">（你已投票）</span>
           ) : (
             <>
-              <button disabled={busy} onClick={() => act("投贊成", d("vote", [game.current!.id, true]))}>
+              <button disabled={busy} onClick={() => act("投贊成", vote(true))}>
                 👍 贊成
               </button>
-              <button disabled={busy} onClick={() => act("投反對", d("vote", [game.current!.id, false]))}>
+              <button disabled={busy} onClick={() => act("投反對", vote(false))}>
                 👎 反對
               </button>
             </>
           )}
-          <span className="muted small">所有玩家完成這一輪後，議會結果會自動執行</span>
-          {bots > 0 && <span className="muted small">（{bots} 位 BOT 還沒投的票，結算時算贊成）</span>}
+          {!bill.executed && (
+            <span className="muted small">
+              贊成超過全體一半立即生效、反對達到一半立即否決；都沒有的話這一輪結束時結算，贊成比反對多才生效
+              {bots > 0 && `（${bots} 位 BOT 還沒投的票算贊成）`}
+            </span>
+          )}
         </div>
       )}
     </details>

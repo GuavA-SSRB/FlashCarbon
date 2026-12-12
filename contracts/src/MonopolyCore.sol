@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {CarbonToken} from "./CarbonToken.sol";
 
 interface IGreenDAO {
-    function settleRound(uint256 roomId, uint16 round) external;
+    function settleRound(uint256 roomId, uint16 round, uint256 rnd, bool openNext) external;
 }
 
 /// @title 大總管樹精 MonopolyCore
@@ -156,7 +156,6 @@ contract MonopolyCore {
         uint64 pausedAt; // 暫停的時間點，繼續時用來把 turnStartedAt 往後延
         address winner;
         WinType winType;
-        bool heavyTaxActive; // 紀錄用：DAO 曾通過重稅法案
         address[] players;
         address[24] owners;
         uint8[24] levels;
@@ -212,7 +211,14 @@ contract MonopolyCore {
     event PlayerBack(uint256 indexed roomId, address indexed player);
     event BotTurn(uint256 indexed roomId, address indexed player);
     event TurnEnded(uint256 indexed roomId, address indexed player, bool skipped);
-    event BillApplied(uint256 indexed roomId, uint8 bill, address target, uint256 amount);
+    /// @notice 議會法案的松果移轉：from 付給 to 裡的每個人各 each（from 是 0 表示國庫撥款）
+    event BillPaid(uint256 indexed roomId, address from, address[] to, uint256 each);
+    /// @notice 議會法案的碳權移轉：from 分給 to 裡的每個人各 each 片（from 是 0 表示新發行）
+    event BillCarbon(uint256 indexed roomId, address from, address[] to, uint256 each);
+    /// @notice 強制徵收：地主拿到這塊地的目前價值 value，地變回空地
+    event TileSeized(uint256 indexed roomId, address indexed owner, uint8 tile, uint256 value);
+    /// @notice 議會收購並銷毀兩個交易所的碳權（片數）
+    event PoolsBought(uint256 indexed roomId, uint256 forest, uint256 city);
     event GameFinished(uint256 indexed roomId, address indexed winner, WinType winType);
     // 事件名稱不能和 error GamePaused 相同，所以叫 Paused / Resumed
     event Paused(uint256 indexed roomId);
@@ -750,11 +756,7 @@ contract MonopolyCore {
             if (r.levels[t] < 2) revert BadTarget(); // 2 級以上才能抽，避免「買地→抽池」無限套利
             (,, uint256 base) = tileInfo(t);
             p.chips += (base * 3) / 2;
-            r.owners[t] = address(0);
-            r.levels[t] = 0;
-            r.prices[t] = 0; // 清空後地價、原地主、買回次數都重設
-            r.firstOwners[t] = address(0);
-            r.buybacks[t] = 0;
+            _clearTile(r, t);
             smoke = 30;
         } else {
             // RobinHood
@@ -939,49 +941,79 @@ contract MonopolyCore {
     }
 
     // ───────────────────────── 森林議會 DAO 執行的法案 ─────────────────────────
-    /// @notice 法案 0：對黑煙值最高的「黑煙王」徵收 25% 資金，平分給其他玩家
-    function applyHeavyTax(uint256 roomId) external playing(roomId) {
-        if (msg.sender != dao) revert NotDao();
+    // 法案的算法（選誰、給多少）寫在 GreenDAO，這裡只提供只有議會能呼叫的通用入口。
+    // 這些入口不檢查遊戲狀態、也不 revert（除了 NotDao）：一輪結束時的結算在玩家的 endTurn 裡面，revert 會卡住遊戲。
+
+    /// @notice from 付給 to 裡的每個人各 each 松果；from 是 0 表示國庫撥款。全部發完才判定資本家勝利。
+    function daoPay(uint256 roomId, address from, address[] calldata to, uint256 each) external {
+        _onlyDao();
         Room storage r = rooms[roomId];
-        address king;
-        uint256 maxSmoke;
-        bool tie; // 黑煙最高的不只一人
-        for (uint256 i = 0; i < r.players.length; i++) {
-            uint256 s = states[roomId][r.players[i]].smoke;
-            if (s > maxSmoke) {
-                maxSmoke = s;
-                king = r.players[i];
-                tie = false;
-            } else if (s == maxSmoke && s > 0) {
-                tie = true;
-            }
+        if (from != address(0)) _spend(states[roomId][from], each * to.length);
+        for (uint256 i = 0; i < to.length; i++) {
+            states[roomId][to[i]].chips += each;
         }
-        r.heavyTaxActive = true;
-        if (king == address(0) || tie) {
-            emit BillApplied(roomId, 0, address(0), 0);
-            return; // 沒有人排碳，或沒有唯一的黑煙王（例如大家都還是開局的 30），法案通過但沒有對象
-        }
-        PlayerState storage kp = states[roomId][king];
-        uint256 tax = kp.chips / 4;
-        kp.chips -= tax;
-        uint256 share = tax / (r.players.length - 1);
-        for (uint256 i = 0; i < r.players.length; i++) {
-            if (r.players[i] != king) states[roomId][r.players[i]].chips += share;
-        }
-        emit BillApplied(roomId, 0, king, tax);
+        emit BillPaid(roomId, from, to, each);
         // 先完成所有分配，再檢查最富有者，避免中途結束而漏發其他玩家。
         _checkWin(roomId, r, _richest(roomId, r));
     }
 
-    /// @notice 法案 1：全面碳稅。每位玩家接下來 LEVY_TURNS 個自己的回合，回合結束時繳「黑煙 × LEVY_PER_SMOKE」，
+    /// @notice from 分給 to 裡的每個人各 each 片碳權；from 是 0 表示新發行
+    function daoGiveCarbon(uint256 roomId, address from, address[] calldata to, uint256 each) external {
+        _onlyDao();
+        for (uint256 i = 0; i < to.length; i++) {
+            if (from == address(0)) carbon.mint(to[i], each);
+            else carbon.gameTransfer(from, to[i], each);
+        }
+        emit BillCarbon(roomId, from, to, each);
+    }
+
+    /// @notice 強制徵收 who 目前價值最高的地：照目前價值補償，地變回空地。who 沒有地時回傳 false。
+    function daoSeize(uint256 roomId, address who) external returns (bool) {
+        _onlyDao();
+        Room storage r = rooms[roomId];
+        uint256 best;
+        uint8 tile;
+        for (uint8 t = 0; t < BOARD_SIZE; t++) {
+            if (r.owners[t] != who) continue;
+            uint256 v = tileValue(roomId, t);
+            if (v > best) {
+                best = v;
+                tile = t;
+            }
+        }
+        if (best == 0) return false;
+        _clearTile(r, tile);
+        states[roomId][who].chips += best;
+        emit TileSeized(roomId, who, tile, best);
+        _checkWin(roomId, r, who);
+        return true;
+    }
+
+    /// @notice 議會替國家收購兩個交易所各一半的碳權並銷毀（國家出資，池子裡的松果不變，碳權變貴）
+    function daoBuyPools(uint256 roomId) external {
+        _onlyDao();
+        uint256[2] memory bought;
+        for (uint8 i = 0; i < 2; i++) {
+            Pool storage pl = pools[roomId][i];
+            bought[i] = pl.carbon / 2; // 池子只剩 1 片時收購 0 片，一定還留至少 1 片
+            pl.carbon -= bought[i];
+            carbon.retire(address(this), bought[i]);
+        }
+        emit PoolsBought(roomId, bought[0], bought[1]);
+    }
+
+    /// @notice 全面碳稅。每位玩家接下來 LEVY_TURNS 個自己的回合，回合結束時繳「黑煙 × LEVY_PER_SMOKE」，
     ///         稅金直接銷毀。生效期間再次通過會重新計算回合數，不疊加。
-    function applyCarbonLevy(uint256 roomId) external playing(roomId) {
-        if (msg.sender != dao) revert NotDao();
+    function applyCarbonLevy(uint256 roomId) external {
+        _onlyDao();
         Room storage r = rooms[roomId];
         for (uint256 i = 0; i < r.players.length; i++) {
             states[roomId][r.players[i]].levyTurnsLeft = LEVY_TURNS;
         }
-        emit BillApplied(roomId, 1, address(0), LEVY_TURNS);
+    }
+
+    function _onlyDao() internal view {
+        if (msg.sender != dao) revert NotDao();
     }
 
     // ───────────────────────── 內部工具 ─────────────────────────
@@ -1031,8 +1063,8 @@ contract MonopolyCore {
         if (next >= r.players.length) {
             next = 0;
             r.round += 1;
-            // 整輪最後一位玩家結算完畢後，立即執行該輪議會結果。
-            if (dao != address(0)) IGreenDAO(dao).settleRound(roomId, r.round - 1);
+            // 整輪最後一位玩家結算完畢後，結算這一輪的法案；還有下一輪的話隨機提出下一輪的法案
+            if (dao != address(0)) IGreenDAO(dao).settleRound(roomId, r.round - 1, _random(roomId), r.round <= MAX_ROUNDS);
             if (r.status != Status.Playing) return; // 議會分配觸發資本家勝利
             if (r.round > MAX_ROUNDS) {
                 _finish(roomId, r, _richest(roomId, r), WinType.RoundLimit);
@@ -1113,6 +1145,15 @@ contract MonopolyCore {
                 rich = r.players[i];
             }
         }
+    }
+
+    /// @dev 地變回空地（抽池跑路、強制徵收）：擁有者、等級、地價、原地主、買回次數都重設，特化在下次買地時覆寫
+    function _clearTile(Room storage r, uint8 t) internal {
+        r.owners[t] = address(0);
+        r.levels[t] = 0;
+        r.prices[t] = 0;
+        r.firstOwners[t] = address(0);
+        r.buybacks[t] = 0;
     }
 
     function _ownedLevels(Room storage r, address who) internal view returns (uint256 total) {

@@ -56,7 +56,8 @@ export interface ProposalView {
   round: number;
   yes: bigint;
   no: bigint;
-  executed: boolean;
+  executed: boolean; // 已經表決完（過半立即表決，或這一輪結束時結算）
+  passed: boolean;
   iVoted: boolean;
 }
 
@@ -85,8 +86,7 @@ export interface GameView {
   buybacks: number[]; // 原地主買回的次數（高價收購或吸血鬼搶回都算）
   pools: [PoolView, PoolView]; // 森林、城市兩個碳權池
   carbonFlashUsed: boolean; // 我這回合已經用過碳權閃電貸
-  current?: ProposalView; // 本回合的提案
-  pending?: ProposalView; // 上一個議會回合、尚未執行的提案
+  current?: ProposalView; // 這一輪的法案（第 1 輪沒有）
 }
 
 /// 碳權池存量：價格 = chips / carbon
@@ -133,8 +133,8 @@ async function readProposal(roomId: bigint, round: number): Promise<ProposalView
     publicClient.readContract({ ...dao, functionName: "proposals", args: [id] }),
     publicClient.readContract({ ...dao, functionName: "hasVoted", args: [id, myAddress() ?? ZERO] }),
   ]);
-  const [, bill, pRound, , yes, no, executed] = p;
-  return { id, bill: Number(bill), round: Number(pRound), yes, no, executed, iVoted };
+  const [, bill, pRound, yes, no, executed, passed] = p;
+  return { id, bill: Number(bill), round: Number(pRound), yes, no, executed, passed, iVoted };
 }
 
 async function loadGame(roomId: bigint): Promise<GameView> {
@@ -183,14 +183,12 @@ async function loadGame(roomId: bigint): Promise<GameView> {
   );
 
   const r = Number(round);
-  const lastCouncil = r % 3 === 0 ? r - 3 : r - (r % 3);
-  const [[deadline, acted], current, pendingRaw] = await Promise.all([
+  const [[deadline, acted], current] = await Promise.all([
     // 不存在的房間沒有玩家，合約算不出期限
     addrs.length > 0
       ? publicClient.readContract({ ...core, functionName: "getTurn", args: [roomId], blockNumber: block.number })
       : Promise.resolve([0n, false] as const),
-    r % 3 === 0 ? readProposal(roomId, r) : Promise.resolve(undefined),
-    readProposal(roomId, lastCouncil),
+    readProposal(roomId, r),
   ]);
 
   return {
@@ -220,7 +218,6 @@ async function loadGame(roomId: bigint): Promise<GameView> {
     ],
     carbonFlashUsed: Number(flashRound) === r,
     current,
-    pending: pendingRaw && !pendingRaw.executed ? pendingRaw : undefined,
   };
 }
 
@@ -291,7 +288,8 @@ export function useGame(roomId: bigint | null) {
           const from = lastBlock.current + 1n;
           const [coreLogs, daoLogs] = await Promise.all([
             publicClient.getContractEvents({ ...core, fromBlock: from, toBlock: head }),
-            publicClient.getContractEvents({ ...dao, eventName: "Proposed", fromBlock: from, toBlock: head }),
+            // Proposed、Executed 帶 roomId；Voted 沒有，會被下面的房號篩掉
+            publicClient.getContractEvents({ ...dao, fromBlock: from, toBlock: head }),
           ]);
           lastBlock.current = head;
           const all = [...coreLogs, ...daoLogs]
@@ -398,12 +396,28 @@ function describe(name: string, args: any, g: GameView): string {
       return `👋 ${n(args.player)} 回來了`;
     case "TurnEnded":
       return args.skipped ? `⏰ ${n(args.player)} 超時，被跳過` : `${n(args.player)} 結束回合`;
-    case "BillApplied":
-      return Number(args.bill) === 0
-        ? `🏛️ 法案通過：${args.target === ZERO ? "沒有唯一的黑煙王（最高黑煙不只一人），重稅落空" : `向黑煙王 ${n(args.target)} 徵收 ${args.amount}`}`
-        : `🏛️ 法案通過：全面碳稅！接下來 ${args.amount} 回合，每人回合結束時繳「黑煙 × 5」`;
     case "Proposed":
-      return `🏛️ ${n(args.proposer)} 在第 ${args.round} 回合提案「${BILLS[Number(args.bill)]}」`;
+      return `🏛️ 議會提出第 ${args.round} 回合的法案「${BILLS[Number(args.bill)].name}」，開放投票`;
+    case "Executed":
+      return args.passed
+        ? `🏛️ 法案「${BILLS[Number(args.bill)].name}」通過，立即生效`
+        : `🏛️ 法案「${BILLS[Number(args.bill)].name}」沒有通過`;
+    case "BillPaid": {
+      const to = (args.to as string[]).map(n).join("、");
+      return args.from === ZERO
+        ? `🏛️ 國庫發給 ${to} 各 ${args.each} 松果`
+        : `🏛️ ${n(args.from)} 繳 ${args.each * BigInt(args.to.length)} 松果，${to} 各分 ${args.each}`;
+    }
+    case "BillCarbon": {
+      const to = (args.to as string[]).map(n).join("、");
+      return args.from === ZERO
+        ? `🏛️ 議會發給 ${to} 各 ${args.each} 片碳權`
+        : `🏛️ ${n(args.from)} 分給 ${to} 各 ${args.each} 片碳權`;
+    }
+    case "TileSeized":
+      return `🏛️ 議會強制徵收 ${n(args.owner)} 的「${tile(args.tile)}」作環保用途，補償 ${args.value} 松果，地變回空地`;
+    case "PoolsBought":
+      return `🏛️ 議會收購並銷毀森林交易所 ${args.forest} 片、城市交易所 ${args.city} 片碳權`;
     case "Paused":
       return "⏸ 房主暫停了遊戲";
     case "Resumed":

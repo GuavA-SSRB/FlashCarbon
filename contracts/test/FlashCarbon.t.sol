@@ -98,10 +98,20 @@ contract TestCore is MonopolyCore {
     }
 }
 
+/// @dev 測試用：直接指定這一回合的法案，不用等一輪結束時隨機抽
+contract TestDAO is GreenDAO {
+    constructor(MonopolyCore core_) GreenDAO(core_) {}
+
+    function h_open(uint256 roomId, Bill bill) external returns (uint256) {
+        _open(roomId, core.currentRound(roomId), bill);
+        return proposalCount;
+    }
+}
+
 contract FlashCarbonTest is Test {
     CarbonToken carbon;
     TestCore core;
-    GreenDAO dao;
+    TestDAO dao;
 
     address alice = makeAddr("alice");
     address bob = makeAddr("bob");
@@ -117,7 +127,7 @@ contract FlashCarbonTest is Test {
     function setUp() public {
         carbon = new CarbonToken();
         core = new TestCore(carbon);
-        dao = new GreenDAO(core);
+        dao = new TestDAO(core);
         carbon.setGame(address(core));
         core.setDao(address(dao));
 
@@ -985,12 +995,11 @@ contract FlashCarbonTest is Test {
         core.leaveTable(room);
         vm.prank(carol);
         core.leaveTable(room);
-        vm.startPrank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
+        vm.prank(alice);
         dao.vote(id, false);
-        vm.stopPrank();
         _finishRound();
-        (,,,, uint256 yes, uint256 no, bool executed) = dao.proposals(id);
+        (,,, uint256 yes, uint256 no, bool executed,) = dao.proposals(id);
         assertEq(yes, 2);
         assertEq(no, 1);
         assertTrue(executed);
@@ -1000,14 +1009,13 @@ contract FlashCarbonTest is Test {
     /// @notice 離開前已經投過票的人，維持自己的票
     function test_BotKeepsVoteCastBeforeLeaving() public {
         core.h_setRound(room, 3);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
         vm.startPrank(bob);
         dao.vote(id, false);
         core.leaveTable(room);
         vm.stopPrank();
         _finishRound();
-        (,,,, uint256 yes, uint256 no,) = dao.proposals(id);
+        (,,, uint256 yes, uint256 no,,) = dao.proposals(id);
         assertEq(yes, 0);
         assertEq(no, 1);
     }
@@ -1131,9 +1139,7 @@ contract FlashCarbonTest is Test {
     }
 
     function test_PausedCouncilStillVotes() public {
-        core.h_setRound(room, 3);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
         vm.prank(alice);
         core.pauseGame(room);
         vm.prank(bob);
@@ -1303,6 +1309,7 @@ contract FlashCarbonTest is Test {
     function test_EndedGameActionsRevert() public {
         core.h_giveCarbon(bob, 10);
         core.h_setRound(room, 3);
+        uint256 billId = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
         vm.prank(alice);
         core.endGame(room);
         bytes memory err = abi.encodeWithSelector(MonopolyCore.WrongStatus.selector);
@@ -1341,7 +1348,7 @@ contract FlashCarbonTest is Test {
         vm.expectRevert(err);
         core.carbonFlash(room, 0, 1_000, _flash1(MonopolyCore.CarbonOp.Buy, 0, 1, type(uint256).max));
         vm.expectRevert(abi.encodeWithSelector(GreenDAO.VotingClosed.selector));
-        dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        dao.vote(billId, true);
         core.advanceIfReady(room, 3, 0); // 前端自動呼叫：已結束直接返回，不 revert
         vm.stopPrank();
     }
@@ -1923,17 +1930,99 @@ contract FlashCarbonTest is Test {
 
     // ───────────── 森林議會 DAO ─────────────
 
-    function test_DaoOnlyOnCouncilRounds() public {
+    /// @dev 開一個法案，alice、bob、carol 依序投贊成，直到過半立即生效
+    function _pass(GreenDAO.Bill bill) internal returns (uint256 id) {
+        id = dao.h_open(room, bill);
+        address[3] memory order = [alice, bob, carol];
+        for (uint256 i; i < 3 && !_executed(id); i++) {
+            vm.prank(order[i]);
+            dao.vote(id, true);
+        }
+        assertTrue(_passed(id), "bill passed");
+    }
+
+    function _executed(uint256 id) internal view returns (bool executed) {
+        (,,,,, executed,) = dao.proposals(id);
+    }
+
+    function _passed(uint256 id) internal view returns (bool passed) {
+        (,,,,,, passed) = dao.proposals(id);
+    }
+
+    /// @notice 第 1 輪沒有法案；每一輪結束時隨機提出下一輪的法案
+    function test_DaoDrawsBillEachRound() public {
+        assertEq(dao.proposalOfRound(room, 1), 0);
+        _round(0);
+        uint256 id = dao.proposalOfRound(room, 2);
+        assertGt(id, 0);
+        (uint256 roomId,, uint16 round,,, bool executed,) = dao.proposals(id);
+        assertEq(roomId, room);
+        assertEq(round, 2);
+        assertFalse(executed);
+
+        _round(0); // 沒人投票 → 0 比 0 否決，再提出第 3 輪的法案
+        assertTrue(_executed(id));
+        assertFalse(_passed(id));
+        assertGt(dao.proposalOfRound(room, 3), id);
+    }
+
+    /// @notice 最後一輪結束時只結算法案，不再提出第 21 輪的法案
+    function test_DaoNoBillAfterLastRound() public {
+        core.h_setRound(room, 20);
+        _round(0);
+        assertEq(uint8(core.roomStatus(room)), uint8(MonopolyCore.Status.Finished));
+        assertEq(dao.proposalOfRound(room, 21), 0);
+    }
+
+    /// @notice 法案由擲骰同一套隨機數決定，七種都抽得到
+    function test_DaoBillIsRandom() public {
+        bool[7] memory seen;
+        for (uint256 seed = 0; seed < 60; seed++) {
+            vm.prevrandao(bytes32(seed));
+            _round(0);
+            (, GreenDAO.Bill bill,,,,,) = dao.proposals(dao.proposalOfRound(room, core.currentRound(room)));
+            seen[uint8(bill)] = true;
+            core.h_setRound(room, 1); // 不要撞到回合上限
+        }
+        for (uint256 b = 0; b < 7; b++) {
+            assertTrue(seen[b], "every bill drawn");
+        }
+    }
+
+    /// @notice 贊成過半立即生效，不用等這一輪結束；生效後不能再投
+    function test_DaoPassesImmediatelyOnMajority() public {
+        uint256 id = dao.h_open(room, GreenDAO.Bill.Dividend);
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(GreenDAO.NotCouncilRound.selector, 1));
-        dao.propose(room, GreenDAO.Bill.HeavyTax);
+        dao.vote(id, true); // 1 / 3，還沒過半
+        assertFalse(_executed(id));
+        assertEq(core.getPlayer(room, alice).chips, 5_000);
+
+        vm.prank(bob);
+        dao.vote(id, true); // 2 / 3 → 立即生效
+        assertTrue(_passed(id));
+        assertEq(core.getPlayer(room, alice).chips, 6_000);
+        assertEq(core.getPlayer(room, bob).chips, 6_000);
+        assertEq(core.getPlayer(room, carol).chips, 6_000);
+
+        vm.prank(carol);
+        vm.expectRevert(GreenDAO.VotingClosed.selector);
+        dao.vote(id, true);
+    }
+
+    /// @notice 反對達到一半立即否決
+    function test_DaoRejectsImmediately() public {
+        _giveRetired(alice, 1); // alice 權重 2，全體 4
+        uint256 id = dao.h_open(room, GreenDAO.Bill.Dividend);
+        vm.prank(alice);
+        dao.vote(id, false); // 2 / 4 → 立即否決
+        assertTrue(_executed(id));
+        assertFalse(_passed(id));
+        assertEq(core.getPlayer(room, bob).chips, 5_000);
     }
 
     function _passHeavyTaxAtRoundEnd() internal {
-        core.h_setRound(room, 3);
         core.h_setSmoke(room, carol, 100);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.HeavyTax);
         vm.prank(alice);
         dao.vote(id, true);
         _round(30);
@@ -1971,11 +2060,10 @@ contract FlashCarbonTest is Test {
         assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
     }
 
+    /// @notice 沒有過半的法案在這一輪結束時結算，黑煙王依結算當下決定
     function test_DaoAutoExecutesAtRoundEnd() public {
-        core.h_setRound(room, 3);
         core.h_setSmoke(room, alice, 80);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.HeavyTax);
         vm.prank(alice);
         dao.vote(id, true);
 
@@ -1992,17 +2080,15 @@ contract FlashCarbonTest is Test {
         vm.prank(carol);
         core.endTurn(room);
 
-        assertEq(core.currentRound(room), 4);
+        assertEq(core.currentRound(room), 2);
+        assertTrue(_passed(id));
         assertEq(core.getPlayer(room, bob).chips, 3_750);
         assertEq(core.getPlayer(room, alice).chips, 5_625);
-        vm.expectRevert(abi.encodeWithSelector(GreenDAO.AlreadyExecuted.selector));
-        dao.execute(id);
     }
 
     function test_DaoAutoExecutesAfterTimeout() public {
         core.h_setRound(room, 3);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
         vm.prank(alice);
         dao.vote(id, true);
         address[3] memory order = [alice, bob, carol];
@@ -2022,70 +2108,52 @@ contract FlashCarbonTest is Test {
     }
 
     function test_DaoAutoRejectsTiedOrEmptyVote() public {
-        core.h_setRound(room, 3);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        core.h_setSmoke(room, bob, 80);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.HeavyTax);
         vm.prank(alice);
         dao.vote(id, true);
-        vm.prank(bob);
+        vm.prank(carol);
         dao.vote(id, false);
         _round(80);
+        assertTrue(_executed(id));
+        assertFalse(_passed(id));
         assertEq(core.getPlayer(room, alice).chips, 5_000);
-        vm.expectRevert(abi.encodeWithSelector(GreenDAO.AlreadyExecuted.selector));
-        dao.execute(id);
 
-        core.h_setRound(room, 6);
-        vm.prank(alice);
-        id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
+        id = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
         _round(80);
+        assertFalse(_passed(id));
         assertEq(core.getPlayer(room, alice).levyTurnsLeft, 0);
-        vm.expectRevert(abi.encodeWithSelector(GreenDAO.AlreadyExecuted.selector));
-        dao.execute(id);
     }
 
     function test_DaoSettlementOnlyCore() public {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(GreenDAO.NotCore.selector));
-        dao.settleRound(room, 3);
+        dao.settleRound(room, 3, 0, true);
     }
 
+    /// @notice 權重 = 1 + 淨零進度：carol 一人 3 票，加上 alice 就過半
     function test_DaoHeavyTaxPasses() public {
-        core.h_setRound(room, 3);
         core.h_setSmoke(room, bob, 80); // bob 是黑煙王
-        _giveRetired(carol, 2); // carol 聲譽 2 → 權重 3
+        _giveRetired(carol, 2); // carol 聲譽 2 → 權重 3，全體 5
 
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
+        uint256 id = dao.h_open(room, GreenDAO.Bill.HeavyTax);
         vm.prank(alice);
         dao.vote(id, true); // 1
         vm.prank(bob);
         dao.vote(id, false); // 1
+        assertFalse(_executed(id));
         vm.prank(carol);
-        dao.vote(id, true); // 3
+        dao.vote(id, true); // 4 / 5 → 立即生效
 
-        vm.expectRevert(GreenDAO.VotingStillOpen.selector);
-        dao.execute(id);
-
-        core.h_setRound(room, 4);
-        dao.execute(id);
         // bob 5000 × 25% = 1250，alice、carol 各分 625
         assertEq(core.getPlayer(room, bob).chips, 3_750);
         assertEq(core.getPlayer(room, alice).chips, 5_625);
-    }
-
-    function _passLevy() internal {
-        core.h_setRound(room, 3);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
-        vm.prank(alice);
-        dao.vote(id, true);
-        core.h_setRound(room, 4);
-        dao.execute(id);
+        assertEq(core.getPlayer(room, carol).chips, 5_625);
     }
 
     /// @notice 全面碳稅：每人接下來 3 個自己的回合，回合結束時繳「黑煙 × 5」，黑煙 0 不用繳
     function test_DaoCarbonLevy() public {
-        _passLevy();
+        _pass(GreenDAO.Bill.CarbonLevy);
         assertEq(core.getPlayer(room, alice).levyTurnsLeft, 3);
 
         core.h_setSmoke(room, bob, 0);
@@ -2106,41 +2174,155 @@ contract FlashCarbonTest is Test {
 
     /// @notice 松果不夠就繳光；再次通過會重新計算為 3 回合，不疊加
     function test_DaoCarbonLevyCapsAndResets() public {
-        _passLevy();
+        _pass(GreenDAO.Bill.CarbonLevy);
         core.h_setChips(room, alice, 100);
         _round(60);
         assertEq(core.getPlayer(room, alice).chips, 0);
 
-        core.h_setRound(room, 6);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.CarbonLevy);
-        vm.prank(alice);
-        dao.vote(id, true);
-        core.h_setRound(room, 7);
-        dao.execute(id);
+        _pass(GreenDAO.Bill.CarbonLevy);
         assertEq(core.getPlayer(room, alice).levyTurnsLeft, 3);
     }
 
     /// @notice 大家都還是開局的 30 黑煙 → 沒有唯一的黑煙王，重稅落空，不會隨便打到第一位玩家
     function test_HeavyTaxSkipsWhenTopSmokeTied() public {
-        core.h_setRound(room, 3);
-        vm.prank(alice);
-        uint256 id = dao.propose(room, GreenDAO.Bill.HeavyTax);
-        vm.prank(alice);
-        dao.vote(id, true);
-        core.h_setRound(room, 4);
-        dao.execute(id);
+        _pass(GreenDAO.Bill.HeavyTax);
         assertEq(core.getPlayer(room, alice).chips, 5_000);
         assertEq(core.getPlayer(room, bob).chips, 5_000);
         assertEq(core.getPlayer(room, carol).chips, 5_000);
     }
 
+    /// @notice 強制徵收黑煙王價值最高的地：照目前價值補償，地變回空地，其他玩家各拿 2 片碳權
+    function test_DaoExpropriate() public {
+        core.h_setSmoke(room, bob, 80);
+        core.h_setTile(room, T1, bob, 1); // 價值 800
+        core.h_setTile(room, T5, bob, 2); // 價值 1000 + 500 = 1500
+        _pass(GreenDAO.Bill.Expropriate);
+
+        assertEq(core.getPlayer(room, bob).chips, 6_500);
+        (address[24] memory owners, uint8[24] memory levels,) = core.getBoard(room);
+        assertEq(owners[T5], address(0));
+        assertEq(levels[T5], 0);
+        assertEq(core.h_landPrice(room, T5), 1_000, "price reset");
+        assertEq(owners[T1], bob, "only the most valuable tile");
+        assertEq(carbon.balanceOf(alice), 2);
+        assertEq(carbon.balanceOf(carol), 2);
+        assertEq(carbon.balanceOf(bob), 0);
+    }
+
+    /// @notice 黑煙王沒有地時不徵收，其他人也不發碳權
+    function test_DaoExpropriateWithoutLand() public {
+        core.h_setSmoke(room, bob, 80);
+        _pass(GreenDAO.Bill.Expropriate);
+        assertEq(core.getPlayer(room, bob).chips, 5_000);
+        assertEq(carbon.balanceOf(alice), 0);
+    }
+
+    /// @notice 徵收補償讓地主達到資本家勝利
+    function test_DaoExpropriateCanWin() public {
+        core.h_setSmoke(room, bob, 80);
+        core.h_setChips(room, bob, 11_000);
+        core.h_setTile(room, T5, bob, 2);
+        _pass(GreenDAO.Bill.Expropriate);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, bob);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
+    /// @notice 議會收購兩個池子各一半的碳權並銷毀，池子裡的松果不變
+    function test_DaoCarbonBuyback() public {
+        uint256 supply = carbon.totalSupply();
+        _pass(GreenDAO.Bill.CarbonBuyback);
+        (uint256 fc, uint256 fy) = core.getPool(room, 0);
+        (uint256 cc, uint256 cy) = core.getPool(room, 1);
+        assertEq(fc, 15);
+        assertEq(fy, 6_000);
+        assertEq(cc, 8); // 15 收購 7 片，無條件捨去
+        assertEq(cy, 3_000);
+        assertEq(carbon.totalSupply(), supply - 22);
+    }
+
+    /// @notice 池子只剩 1 片時收購 0 片，不會把池子抽乾
+    function test_DaoCarbonBuybackKeepsOne() public {
+        core.h_setPool(room, 0, 1, 6_000);
+        _pass(GreenDAO.Bill.CarbonBuyback);
+        (uint256 fc,) = core.getPool(room, 0);
+        assertEq(fc, 1);
+    }
+
+    /// @notice 普發 1,000 松果；多人同時達標時松果最多者獲勝
+    function test_DaoDividendWins() public {
+        core.h_setChips(room, alice, 11_000);
+        core.h_setChips(room, bob, 11_500);
+        _pass(GreenDAO.Bill.Dividend);
+        assertEq(core.getPlayer(room, carol).chips, 6_000);
+        (MonopolyCore.WinType wt, address winner) = _winType();
+        assertEq(winner, bob);
+        assertEq(uint8(wt), uint8(MonopolyCore.WinType.Capitalist));
+    }
+
+    /// @notice 碳權最多的玩家分出一半，其他人平分（除不盡的留在原主手上）
+    function test_DaoCarbonShare() public {
+        core.h_giveCarbon(alice, 9);
+        core.h_giveCarbon(bob, 2);
+        _pass(GreenDAO.Bill.CarbonShare);
+        assertEq(carbon.balanceOf(alice), 5); // 9 ÷ 2 = 4，每人 2 片
+        assertEq(carbon.balanceOf(bob), 4);
+        assertEq(carbon.balanceOf(carol), 2);
+    }
+
+    /// @notice 碳權最多的不只一人時法案落空
+    function test_DaoCarbonShareSkipsTie() public {
+        core.h_giveCarbon(alice, 3);
+        core.h_giveCarbon(bob, 3);
+        _pass(GreenDAO.Bill.CarbonShare);
+        assertEq(carbon.balanceOf(alice), 3);
+        assertEq(carbon.balanceOf(carol), 0);
+    }
+
+    /// @notice 黑煙最低的玩家領 2,000 松果，同分平分
+    function test_DaoCleanBonus() public {
+        core.h_setSmoke(room, alice, 0);
+        _pass(GreenDAO.Bill.CleanBonus);
+        assertEq(core.getPlayer(room, alice).chips, 7_000);
+        assertEq(core.getPlayer(room, bob).chips, 5_000);
+
+        core.h_setSmoke(room, bob, 0);
+        _pass(GreenDAO.Bill.CleanBonus);
+        assertEq(core.getPlayer(room, alice).chips, 8_000);
+        assertEq(core.getPlayer(room, bob).chips, 6_000);
+        assertEq(core.getPlayer(room, carol).chips, 5_000);
+    }
+
+    /// @notice 每一種法案在一輪結束時結算都不會 revert（否則 endTurn 會卡住遊戲）
+    function test_EveryBillSettlesAtRoundEnd() public {
+        core.h_setTile(room, T5, bob, 3);
+        core.h_giveCarbon(carol, 4);
+        for (uint256 b = 0; b < 7; b++) {
+            core.h_setSmoke(room, bob, 90);
+            uint256 id = dao.h_open(room, GreenDAO.Bill(b));
+            vm.prank(alice);
+            dao.vote(id, true);
+            uint16 before = core.currentRound(room);
+            _round(0);
+            assertEq(core.currentRound(room), before + 1);
+            assertTrue(_passed(id));
+        }
+    }
+
     function test_OnlyDaoCanApplyBills() public {
-        vm.prank(alice);
+        address[] memory to = new address[](1);
+        to[0] = alice;
+        vm.startPrank(alice);
         vm.expectRevert(MonopolyCore.NotDao.selector);
-        core.applyHeavyTax(room);
-        vm.prank(alice);
+        core.daoPay(room, address(0), to, 1);
+        vm.expectRevert(MonopolyCore.NotDao.selector);
+        core.daoGiveCarbon(room, address(0), to, 1);
+        vm.expectRevert(MonopolyCore.NotDao.selector);
+        core.daoSeize(room, bob);
+        vm.expectRevert(MonopolyCore.NotDao.selector);
+        core.daoBuyPools(room);
         vm.expectRevert(MonopolyCore.NotDao.selector);
         core.applyCarbonLevy(room);
+        vm.stopPrank();
     }
 }
