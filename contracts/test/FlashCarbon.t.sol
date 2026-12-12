@@ -52,6 +52,13 @@ contract TestCore is MonopolyCore {
         carbon.mint(who, amount);
     }
 
+    /// 直接把碳權數量設成 amount（例如清掉開局的後手補償）
+    function h_setCarbon(address who, uint256 amount) external {
+        uint256 had = carbon.balanceOf(who);
+        if (had > amount) carbon.retire(who, had - amount);
+        else carbon.mint(who, amount - had);
+    }
+
     function h_setSpec(uint256 roomId, uint8 tile, Spec spec) external {
         rooms[roomId].specs[tile] = spec;
     }
@@ -174,6 +181,14 @@ contract FlashCarbonTest is Test {
     }
 
     // ───────────── 大廳與回合 ─────────────
+
+    /// @notice 後手補償：第 i 位（從 0 算）開局拿到 i × 3 片碳權，交易所的存量不受影響
+    function test_LateSeatCarbon() public view {
+        assertEq(carbon.balanceOf(alice), 0, "first seat");
+        assertEq(carbon.balanceOf(bob), 3, "second seat");
+        assertEq(carbon.balanceOf(carol), 6, "third seat");
+        assertEq(carbon.balanceOf(address(core)), 45, "pools unchanged");
+    }
 
     function test_StartState() public view {
         (address host, MonopolyCore.Status st,,, uint16 round,,,, address[] memory ps,) = core.getRoom(room);
@@ -1634,7 +1649,7 @@ contract FlashCarbonTest is Test {
     function test_BuyCarbonFollowsCurve() public {
         vm.prank(bob);
         core.buyCarbon(room, 2, ANY);
-        assertEq(carbon.balanceOf(bob), 2);
+        assertEq(carbon.balanceOf(bob), 3 + 2, "late seat carbon + bought");
         assertEq(core.getPlayer(room, bob).chips, 5_000 - 434);
         (uint256 c, uint256 y) = _pool(FOREST);
         assertEq(c, 28);
@@ -2256,6 +2271,8 @@ contract FlashCarbonTest is Test {
         core.h_setSmoke(room, bob, 80);
         core.h_setTile(room, T1, bob, 1); // 價值 800
         core.h_setTile(room, T5, bob, 2); // 價值 1000 + 500 = 1500
+        core.h_setCarbon(bob, 0); // 清掉後手補償，只看法案發的碳權
+        core.h_setCarbon(carol, 0);
         _pass(GreenDAO.Bill.Expropriate);
 
         assertEq(core.getPlayer(room, bob).chips, 6_500);
@@ -2322,8 +2339,9 @@ contract FlashCarbonTest is Test {
 
     /// @notice 碳權最多的玩家分出一半，其他人平分（除不盡的留在原主手上）
     function test_DaoCarbonShare() public {
-        core.h_giveCarbon(alice, 9);
-        core.h_giveCarbon(bob, 2);
+        core.h_setCarbon(alice, 9);
+        core.h_setCarbon(bob, 2);
+        core.h_setCarbon(carol, 0);
         _pass(GreenDAO.Bill.CarbonShare);
         assertEq(carbon.balanceOf(alice), 5); // 9 ÷ 2 = 4，每人 2 片
         assertEq(carbon.balanceOf(bob), 4);
@@ -2332,8 +2350,9 @@ contract FlashCarbonTest is Test {
 
     /// @notice 碳權最多的不只一人時法案落空
     function test_DaoCarbonShareSkipsTie() public {
-        core.h_giveCarbon(alice, 3);
-        core.h_giveCarbon(bob, 3);
+        core.h_setCarbon(alice, 3);
+        core.h_setCarbon(bob, 3);
+        core.h_setCarbon(carol, 0);
         _pass(GreenDAO.Bill.CarbonShare);
         assertEq(carbon.balanceOf(alice), 3);
         assertEq(carbon.balanceOf(carol), 0);

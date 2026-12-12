@@ -5,6 +5,7 @@
 /// MonopolyCore 最上方的常數
 export const START_CHIPS = 5_000n;
 export const START_SMOKE = 30n;
+export const LATE_SEAT_CARBON = 3n; // 後手補償：開局時第 i 位（從 0 算）拿到 i × 3 片碳權
 export const GO_SALARY = 1_000n;
 export const MAX_ROUNDS = 20;
 export const IDLE_TIMEOUT = 60; // 秒：輪到自己卻一直沒操作，就標為離線並跳過

@@ -4,6 +4,7 @@ import { addresses, carbon, core, dao, myAddress, publicClient } from "./chain";
 import { balanceMoves, touchesChips, ZERO, type Balances, type ChipNote } from "./balanceLog";
 import { BILLS, POOLS, SKILLS, SPECS, TILES } from "./board";
 import type { IconName } from "./icons";
+import { LATE_SEAT_CARBON } from "./rules";
 
 export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
 export const STATUS = ["None", "Lobby", "Playing", "Finished"] as const;
@@ -371,7 +372,7 @@ function describe(name: string, args: any, g: GameView): Entry | null {
     case "PlayerJoined":
       return by(args.player, "join", `${n(args.player)} 加入房間`);
     case "GameStarted":
-      return sys("flag", "遊戲開始");
+      return sys("flag", `遊戲開始，後手補償：第 2 位起每晚一位多拿 ${LATE_SEAT_CARBON} 片碳權`);
     case "DiceRolled":
       return by(args.player, "dice", `${n(args.player)} 擲出 ${args.d1} + ${args.d2}，走到「${tile(args.newPosition)}」`, args.newPosition);
     case "PassedStart":

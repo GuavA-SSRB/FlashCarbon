@@ -208,7 +208,7 @@ export function ReportCard({ game, roomId, logs }: { game: GameView; roomId: big
           全場淨零進度（不含抵銷黑煙的碳權）：{totalRetired.toString()} 片；全場剩餘黑煙：{totalSmoke.toString()}
         </li>
         <li>
-          反思：本局的碳權除了開局注入交易所的一批，只能由「生態地主」產出，而每次擲骰都會排煙，商業地主要買碳權來抵銷 ——
+          反思：本局的碳權除了開局注入交易所的一批和發給後手玩家的補償，只能由「生態地主」產出，而每次擲骰都會排煙，商業地主要買碳權來抵銷 ——
           真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？
         </li>
       </ul>

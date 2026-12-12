@@ -10,6 +10,7 @@ import {
   CARBON_TAX_PER_SMOKE,
   CHANCE,
   FLASH_MAX_BORROW,
+  LATE_SEAT_CARBON,
   FLASH_RATE,
   FLASH_RATE_GROUP,
   GO_SALARY,
@@ -153,7 +154,8 @@ function RulesContent({ onClose }: { onClose: () => void }) {
           </ol>
           <ul>
             <li>
-              開局每人 {fmt(START_CHIPS)} 松果、黑煙 {START_SMOKE.toString()}；2～{MAX_PLAYERS} 人。
+              開局每人 {fmt(START_CHIPS)} 松果、黑煙 {START_SMOKE.toString()}；2～{MAX_PLAYERS} 人。後手補償：第 2 位起，每晚一位行動多拿{" "}
+              {LATE_SEAT_CARBON.toString()} 片碳權（第 2 位 {LATE_SEAT_CARBON.toString()} 片、第 3 位 {(LATE_SEAT_CARBON * 2n).toString()} 片…）。
             </li>
             <li>
               擲骰前先結算保護區產出 → 擲骰（燃料黑煙 +{FUEL_SMOKE.toString()}，不能用碳權代替）→ 走到的格子生效 → 想做什麼就做 → 結束回合。
