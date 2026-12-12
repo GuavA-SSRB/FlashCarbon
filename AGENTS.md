@@ -35,14 +35,14 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 
 改了以下任何一邊，另一邊也要一起改：
 
-1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`FUEL_SMOKE`、`SMOKE_CUT` 與 `retireCounted`、`MAX_PLAYERS`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`；`board.ts` 的 `PLAYER_COLORS` 數量要等於 `MAX_PLAYERS`；`rules.ts` 的其他常數與技能數值；`RulesModal.tsx` 的規則敘述）。
+1. **規則數值**：寫在 `contracts/src/MonopolyCore.sol` 最上方的常數；議會法案的數值寫在 `contracts/src/GreenDAO.sol` 的常數（對應 `rules.ts` 的 `HEAVY_TAX_PCT`、`SEIZE_CARBON`、`DIVIDEND`、`CLEAN_BONUS`，法案順序和說明對應 `board.ts` 的 `BILLS`）。改了要同步 README「目前實作的規則」、`HOW_TO_PLAY.md`，以及前端寫死的數值與說明文字（例如 `App.tsx` 裡的利息、上限、手續費、碳權閃電貸的預估算法與一鍵填入；`useGame.ts` 的 `WIN_CHIPS`、`WIN_RETIRED`、`NET_ZERO_WINDOW`、`NET_ZERO_CLEAN`、`FUEL_SMOKE`、`SMOKE_CUT` 與 `retireCounted`、`MAX_PLAYERS`；`board.ts` 的 `ECO_YIELD`、`COMMERCE_YIELD_PCT`；`board.ts` 的 `PLAYER_COLORS` 數量要等於 `MAX_PLAYERS`；`rules.ts` 的其他常數與技能數值；`RulesModal.tsx` 的規則敘述）。
 2. **AMM 報價**：`frontend/src/useGame.ts` 的 `quoteBuy`、`quoteSell` 和手續費必須和合約的 `quoteBuy`、`quoteSell`、`AMM_FEE_BPS` 算法一致（包含捨入方向）。兩個交易所共用同一套算法；`board.ts` 的 `poolOfTile`（第 0～11 格森林、12～23 格城市）要和合約的 `poolOfTile` 一致。
 3. **棋盤**：`frontend/src/board.ts` 的格子、價格、`landPrice`、`tileValue`、`rentOf`、`takeoverPrice`、`raisedLandPrice` 必須和合約的 `tileInfo`、`landPrice`、`tileValue`、`rentOf`、`_changeHands` 一致。地價存在鏈上（`getLand`），前端的這幾個函式都以「目前地價」為輸入，不要改回用基礎價計算。易手時付的是含升級的目前價值 × 120%，但只有地價本身漲 120%（升級部分照公式推算），不要把成交價直接寫成新地價，否則升級會重複計算。
 4. **錯誤訊息**：合約新增 custom error 時，要在 `frontend/src/chain.ts` 的錯誤翻譯表補上中文訊息。
 5. **測試數量**：README 專案結構寫了測試數量，新增或刪除測試時一起更新。
 6. **企畫書差距**：README「已知限制與下一步」是對照企畫書的待辦清單，完成或新增限制時要更新。
 7. **技能閃電貸預覽**：`frontend/src/flashPreview.ts` 照 `flashCombo`、`_useSkill` 的順序模擬（每個技能前重新判斷護盾、首富用當下松果判斷）。改了技能算法、順序或檢查條件，要一起改，否則預覽會和上鏈結果不一致。`flashPreview.test.ts` 的情境對照合約的同名測試，合約測試的數字改了也要一起改。
-8. **遊戲紀錄的松果變化**：`frontend/src/balanceLog.ts` 照事件金額推算每一行的前後餘額（例如升級直接用 `TileUpgraded` 事件的 `cost`、高價收購 `TileTakenOver` 是收購者付 `price` 給原地主、環境罰款不夠就扣光、黑煙王重稅由其他人平分）。金額會隨地價變動的事件，要在事件裡帶上實際金額，不要在前端推算。改了這些事件會動到松果的算法，或新增會動到松果的事件，要一起改 `deltas` 和 `touchesChips`；算不準時會退回「在區塊最後一行列總變化」，不會顯示錯的數字，但逐行的說明就不見了。
+8. **遊戲紀錄的松果變化**：`frontend/src/balanceLog.ts` 照事件金額推算每一行的前後餘額（例如升級直接用 `TileUpgraded` 事件的 `cost`、高價收購 `TileTakenOver` 是收購者付 `price` 給原地主、環境罰款不夠就扣光、議會法案的 `BillPaid` 是 `from` 付給 `to` 每人 `each`（`from` 是 0 表示國庫撥款））。金額會隨地價變動的事件，要在事件裡帶上實際金額，不要在前端推算。改了這些事件會動到松果的算法，或新增會動到松果的事件，要一起改 `deltas` 和 `touchesChips`；算不準時會退回「在區塊最後一行列總變化」，不會顯示錯的數字，但逐行的說明就不見了。
 
 ## 合約慣例
 
@@ -57,6 +57,7 @@ FlashCarbon 碳權博弈大富翁：區塊鏈與代幣經濟課程的期末專�
 - `MonopolyCore` 接近 EIP-170 上限（24,576 bytes），超過就不能部署。`npm run test` 會先跑 `forge build --sizes`，超過上限時直接失敗；新增功能前先看剩餘空間（Runtime Margin）。只有合約內部用到的常數和 view/pure 函式用 `internal`，測試要讀就在 `TestCore` 加 `h_` 包裝函式；修飾子只呼叫一個內部函式，不要把檢查寫在修飾子裡。
 - keeper 不能有特權：能不能結束由合約的 `endGame` 判斷，keeper 只先用 `eth_call` 模擬、成功才送出，不要在 keeper 裡重寫條件，也不要為它加管理員權限。
 - 合約之間的權限：`CarbonToken` 只聽 `MonopolyCore`（`setGame`），法案只能由 `GreenDAO` 呼叫（`NotDao`）。
+- 議會法案的算法寫在 `GreenDAO._apply`，`MonopolyCore` 只放議會專用的通用入口（`daoPay`、`daoGiveCarbon`、`daoSeize`、`daoBuyPools`）。法案會在最後一位玩家的 `endTurn` / `skipTurn` 裡結算，所以法案和這些入口都不能 revert，否則遊戲會卡住；新增法案要加進 `test_EveryBillSettlesAtRoundEnd`。
 
 ## 前端慣例
 

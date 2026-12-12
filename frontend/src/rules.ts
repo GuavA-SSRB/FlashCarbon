@@ -30,7 +30,6 @@ export const POOL_START = [
 /// MonopolyCore 裡直接寫在邏輯中的數值（不是常數，改合約時要一起對照）
 export const MAX_LEVEL = 3; // upgradeTile、吸血鬼升級的上限
 export const CARBON_TAX_PER_SMOKE = 10n; // 碳稅局：黑煙 × 10
-export const HEAVY_TAX_PCT = 25n; // 法案 0：applyHeavyTax 的 chips / 4
 export const CHANCE = { grant: 800n, fine: 500n, leak: 15n }; // _resolveTile 的機會卡
 export const SKILL_SLOTS = 2; // 一般技能槽；微電網共鳴 +1
 
@@ -39,8 +38,11 @@ export const VAMPIRE = { payPct: TAKEOVER_PCT, smoke: 40n };
 export const RUG_PULL = { payoutPct: 150n, minLevel: 2, smoke: 30n };
 export const ROBIN_HOOD = { fee: 300n, taxPct: 10n, smoke: 30n };
 
-/// GreenDAO
-export const VOTE_EVERY = 3;
+/// GreenDAO 的法案數值
+export const HEAVY_TAX_PCT = 25n; // HEAVY_TAX_DIV：黑煙王松果 ÷ 4
+export const SEIZE_CARBON = 2n; // 強制徵收：其他玩家每人拿到的碳權
+export const DIVIDEND = 1_000n; // 普發松果
+export const CLEAN_BONUS = 2_000n; // 黑煙最低者的獎金（同分平分）
 
 /// 前端顯示用：把 bigint / number 加上千分位
 export const fmt = (x: bigint | number) => x.toLocaleString("en-US");
