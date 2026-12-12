@@ -449,16 +449,27 @@ function invest(g, pl) {
       pl.chips -= cost;
       g.levels[t]++;
     }
-  } else if (pl.s === "capital" && g.buybacks[t] < P.MAX_BUYBACKS) {
-    // 高價收購：付完還留 1,500，而且不會讓地主直接接近達標
-    const price = Math.floor((tileValue(g, t) * P.TAKEOVER_PCT) / 100);
+  } else if (pl.s === "capital") {
+    // 高價收購後開搶地戰：付完還留 1,500、而且不會讓對方直接接近達標才出手。
+    // 地主這回合最多買回 MAX_BUYBACKS 次，收購者每次被買回後可以再收購；最後拿著地的人是地主
     const seller = g.players[g.owners[t]];
-    if (pl.chips - price < 1_500 || seller.chips + price >= P.WIN_CHIPS * 0.85) return;
-    pl.chips -= price;
-    seller.chips += price;
-    if (g.firstOwners[t] === pl.i) g.buybacks[t]++;
-    g.owners[t] = pl.i;
-    g.prices[t] = Math.floor((g.prices[t] * P.TAKEOVER_PCT) / 100);
+    const priceNow = () => Math.floor((tileValue(g, t) * P.TAKEOVER_PCT) / 100);
+    const afford = (buyer, from) => buyer.chips - priceNow() >= 1_500 && from.chips + priceNow() < P.WIN_CHIPS * 0.85;
+    const swap = (buyer, from) => {
+      const price = priceNow();
+      buyer.chips -= price;
+      from.chips += price;
+      g.owners[t] = buyer.i;
+      g.prices[t] = Math.floor((g.prices[t] * P.TAKEOVER_PCT) / 100);
+    };
+    if (!afford(pl, seller)) return;
+    swap(pl, seller);
+    for (let n = 1; n <= P.MAX_BUYBACKS && afford(seller, pl); n++) {
+      swap(seller, pl);
+      if (n === P.MAX_BUYBACKS || !afford(pl, seller)) break;
+      swap(pl, seller);
+    }
+    g.firstOwners[t] = g.owners[t];
   }
 }
 

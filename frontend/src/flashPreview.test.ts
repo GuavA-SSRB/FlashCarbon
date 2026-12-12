@@ -166,27 +166,31 @@ describe("validTargets：技能槽能選哪些地", () => {
     expect(validTargets(g, alice, 0n, [act(RUG_PULL)], 0, RUG_PULL)).toEqual([T1]);
   });
 
-  it("test_VampireBlockedByBuybackLimit：買回滿 2 次的地不能選，硬選會被預覽擋下", () => {
-    const g = game({ tiles: [[T5, bob, 1], [T4, carol, 1]], buybacks: { [T5]: 2 } });
+  it("test_VampireBlockedDuringLandWar：搶地戰中地主已買回的地不能選，硬選會被預覽擋下", () => {
+    const g = game({ tiles: [[T5, bob, 1], [T4, carol, 1]], buybacks: { [T5]: 1 } });
     expect(validTargets(g, alice, 0n, [act(VAMPIRE)], 0, VAMPIRE)).toEqual([T4]);
     const pv = previewFlashCombo(g, alice, 0n, [act(VAMPIRE, T5)]);
     expect(pv.ok).toBe(false);
-    expect(pv.error).toMatch(/鎖定/);
+    expect(pv.error).toMatch(/搶地戰/);
   });
 
-  it("test_VampireBuybackCounts：原地主用吸血鬼搶回算 1 次，第 2 次後下一格就不能再搶", () => {
-    // T5 原地主是 alice、已經買回 1 次，現在在 bob 手上
-    const g = game({ tiles: [[T5, bob, 1]], firstOwners: { [T5]: alice }, buybacks: { [T5]: 1 } });
-    const pv = previewFlashCombo(g, alice, 0n, [act(VAMPIRE, T5)]);
+  it("test_VampireMakesNewOwner：吸血鬼搶到就是新地主，不算買回次數", () => {
+    const pv = previewFlashCombo(game({ tiles: [[T5, bob, 1]] }), alice, 0n, [act(VAMPIRE, T5)]);
     expect(pv.ok).toBe(true);
-    expect(pv.board.buybacks[T5]).toBe(2);
-    // 別人用吸血鬼搶不算次數
-    const other = previewFlashCombo(game({ tiles: [[T5, bob, 1]] }), alice, 0n, [act(VAMPIRE, T5)]);
-    expect(other.board.buybacks[T5]).toBe(0);
+    expect(pv.board.firstOwners[T5]).toBe(alice);
+    expect(pv.board.buybacks[T5]).toBe(0);
   });
 
-  it("Rug Pull 之後原地主與買回次數重設", () => {
-    const g = game({ tiles: [[T1, alice, 2]], firstOwners: { [T1]: bob }, buybacks: { [T1]: 1 } });
+  it("test_LandWarBlocksRugPull：搶地戰中（原地主還沒表態）不能 Rug Pull 剛收購的地", () => {
+    const g = game({ tiles: [[T5, alice, 2]], firstOwners: { [T5]: bob } });
+    expect(validTargets(g, alice, 0n, [act(RUG_PULL)], 0, RUG_PULL)).toEqual([]);
+    const pv = previewFlashCombo(g, alice, 0n, [act(RUG_PULL, T5)]);
+    expect(pv.ok).toBe(false);
+    expect(pv.error).toMatch(/搶地戰/);
+  });
+
+  it("Rug Pull 之後地主與買回次數重設", () => {
+    const g = game({ tiles: [[T1, alice, 2]], firstOwners: { [T1]: alice } });
     const pv = previewFlashCombo(g, alice, 0n, [act(RUG_PULL, T1)]);
     expect(pv.board.firstOwners[T1]).toBe(ZERO);
     expect(pv.board.buybacks[T1]).toBe(0);

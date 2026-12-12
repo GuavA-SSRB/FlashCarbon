@@ -295,18 +295,19 @@ contract FlashCarbonTest is Test {
         assertEq(core.currentRound(room), 2);
     }
 
-    /// @notice 踩到空地直接用基礎價買下，不用投票
+    /// @notice 踩到空地直接用基礎價買下，不用投票；買地就是蓋到 1 級，算這回合的升級，不能馬上再升
     function test_BuyAndUpgradeTile() public {
         core.h_land(room, alice, T1);
         vm.startPrank(alice);
         core.buyTile(room, MonopolyCore.Spec.Commerce);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.AlreadyUpgraded.selector));
         core.upgradeTile(room);
         vm.stopPrank();
         (address[24] memory owners, uint8[24] memory levels, MonopolyCore.Spec[24] memory specs) = core.getBoard(room);
         assertEq(owners[T1], alice);
-        assertEq(levels[T1], 2);
+        assertEq(levels[T1], 1);
         assertEq(uint8(specs[T1]), uint8(MonopolyCore.Spec.Commerce), "spec chosen when buying");
-        assertEq(core.getPlayer(room, alice).chips, 5_000 - 800 - 400);
+        assertEq(core.getPlayer(room, alice).chips, 5_000 - 800);
         (uint256[24] memory prices, address[24] memory firstOwners,) = core.getLand(room);
         assertEq(prices[T1], 800, "land price starts at base price");
         assertEq(firstOwners[T1], alice);
@@ -423,7 +424,7 @@ contract FlashCarbonTest is Test {
         (uint256[24] memory prices, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
         assertEq(prices[23], 2_160, "land price itself rises 120%");
         assertEq(core.h_tileValue(room, 23), 4_860, "value equals what was paid");
-        assertEq(firstOwners[23], bob, "vampire does not change the first owner");
+        assertEq(firstOwners[23], alice, "vampire makes the attacker the new owner (no land war)");
         assertEq(buybacks[23], 0, "vampire does not count as a buyback");
         assertEq(core.h_rentOf(room, 23), 2_160 / 5 * 3);
     }
@@ -489,19 +490,14 @@ contract FlashCarbonTest is Test {
         assertEq(core.h_tileValue(room, T5), 2_160);
     }
 
-    /// @notice 收購的價格：每次易手都是「目前地價 × 120%」，連續易手會複利上漲
+    /// @notice 收購的價格：每次易手都是「目前地價 × 120%」，搶地戰連續易手會複利上漲
     function test_TakeoverPriceCompounds() public {
         core.h_setTile(room, T5, bob, 1);
-        core.h_setChips(room, alice, 20_000);
-        core.h_setChips(room, bob, 0);
         core.h_land(room, alice, T5);
         vm.prank(alice);
         core.takeoverTile(room); // bob → alice：1200
-        _passTo(bob);
-        core.h_land(room, bob, T5);
-        core.h_setChips(room, bob, 20_000);
         vm.prank(bob);
-        core.takeoverTile(room); // alice → bob：1440（bob 是原地主，買回第 1 次）
+        core.buybackTile(room, true); // alice → bob：1440（地主買回第 1 次）
         (uint256[24] memory prices,, uint8[24] memory buybacks) = core.getLand(room);
         assertEq(prices[T5], 1_440);
         assertEq(buybacks[T5], 1);
@@ -574,22 +570,155 @@ contract FlashCarbonTest is Test {
         core.takeoverTile(room);
     }
 
-    /// @notice 原地主買回滿 2 次後，這塊地不能再被任何人高價收購；別人收購不算次數
-    function test_BuybackLimit() public {
-        core.h_setTile(room, T5, bob, 1); // 原地主 bob
-        _takeover(carol, T5); // carol 收購，不算
-        _takeover(bob, T5); // bob 買回第 1 次
-        _takeover(alice, T5); // alice 收購，不算
-        _takeover(bob, T5); // bob 買回第 2 次
+    /// @notice 搶地戰：alice 收購、bob 買回、alice 再收購、bob 再買回 → bob 買回滿 2 次，鎖定到回合結束；
+    ///         回合結束後地主是 bob、次數歸零，下一個踩到的人又可以收購
+    function test_LandWarBuybackLimit() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(bob);
+        core.buybackTile(room, true); // 第 1 次
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(bob);
+        core.buybackTile(room, true); // 第 2 次
         (uint256[24] memory prices,, uint8[24] memory buybacks) = core.getLand(room);
         assertEq(buybacks[T5], 2);
         assertEq(prices[T5], 2_073, "1000 x 1.2^4, rounded down each time");
 
-        _passTo(carol);
-        core.h_land(room, carol, T5);
-        vm.prank(carol);
+        vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BuybackLimit.selector));
         core.takeoverTile(room);
+
+        vm.prank(alice);
+        core.endTurn(room); // alice 停在 T5 結束回合 → 搶地戰結算
+        address[24] memory firstOwners;
+        (, firstOwners, buybacks) = core.getLand(room);
+        assertEq(firstOwners[T5], bob);
+        assertEq(buybacks[T5], 0, "lock only lasts until the turn ends");
+
+        core.h_land(room, bob, 0);
+        vm.prank(bob);
+        core.endTurn(room);
+        core.h_land(room, carol, T5);
+        vm.prank(carol);
+        core.takeoverTile(room);
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T5], carol);
+    }
+
+    /// @notice 搶地戰最後是收購者拿著地：回合結束後收購者變成地主，原地主不能再買回
+    function test_LandWarTakerBecomesOwner() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(bob);
+        core.buybackTile(room, true);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.AwaitingBuyback.selector));
+        core.endTurn(room); // bob 還沒表態
+
+        vm.prank(bob);
+        core.buybackTile(room, false); // bob 放棄：alice 馬上成為地主
+        (, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(firstOwners[T5], alice);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.buybackTile(room, true); // 放棄後不能反悔
+        vm.prank(alice);
+        core.endTurn(room);
+        (, firstOwners, buybacks) = core.getLand(room);
+        assertEq(firstOwners[T5], alice);
+        assertEq(buybacks[T5], 0);
+
+        // 換 bob 的回合：bob 站在別處，不能再買回 alice 的地
+        core.h_land(room, bob, 0);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.buybackTile(room, true);
+    }
+
+    /// @notice 地主離線時不用等他表態：收購者可以直接結束回合，成為地主
+    function test_LandWarAwayOwnerDoesNotBlock() public {
+        core.h_setTile(room, T5, bob, 1);
+        vm.prank(bob);
+        core.leaveTable(room);
+        core.h_land(room, alice, T5);
+        vm.startPrank(alice);
+        core.takeoverTile(room);
+        core.endTurn(room);
+        vm.stopPrank();
+        (, address[24] memory firstOwners,) = core.getLand(room);
+        assertEq(firstOwners[T5], alice);
+    }
+
+    /// @notice 搶地戰中收購者不能把剛收購的地 Rug Pull 掉（原地主就沒機會買回）；地主放棄後就可以
+    function test_LandWarBlocksRugPull() public {
+        core.h_setTile(room, T5, bob, 2);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotOwner.selector));
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.RugPull, T5));
+        vm.prank(bob);
+        core.buybackTile(room, false);
+        vm.prank(alice);
+        core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.RugPull, T5));
+        (address[24] memory owners,,) = core.getBoard(room);
+        assertEq(owners[T5], address(0));
+    }
+
+    /// @notice 收購或買到地的那回合不能升級（否則地主要多付升級費才買得回來）
+    function test_TakeoverThenCannotUpgrade() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_land(room, alice, T5);
+        vm.startPrank(alice);
+        core.takeoverTile(room);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.AlreadyUpgraded.selector));
+        core.upgradeTile(room);
+        vm.stopPrank();
+    }
+
+    /// @notice 只有被收購的地主能買回，而且只能在收購者這回合；暫停中、碳債鎖定時不能買回
+    function test_BuybackRules() public {
+        core.h_setTile(room, T5, bob, 1);
+        core.h_land(room, alice, T5);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.buybackTile(room, true); // 還沒被收購
+
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.buybackTile(room, true); // 不是地主
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.buybackTile(room, true); // 收購者自己
+
+        core.h_setSmoke(room, bob, 101);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.SmokeLocked.selector, 101));
+        core.buybackTile(room, true);
+        core.h_setSmoke(room, bob, 0);
+
+        vm.prank(alice);
+        core.pauseGame(room);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.GamePaused.selector));
+        core.buybackTile(room, true);
+        vm.prank(alice);
+        core.resumeGame(room);
+
+        core.h_setChips(room, bob, 1_439);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.InsufficientChips.selector, 1_440, 1_439));
+        core.buybackTile(room, true);
     }
 
     /// @dev who 用吸血鬼遠端搶 tile（不借錢；先重設三人的松果與 who 的黑煙，避免觸發勝利或碳債鎖定）
@@ -604,50 +733,36 @@ contract FlashCarbonTest is Test {
         core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, tile));
     }
 
-    /// @notice 買回滿 2 次的地對所有人鎖定：吸血鬼也不能搶
-    function test_VampireBlockedByBuybackLimit() public {
+    /// @notice 搶地戰中地主已經買回的地，收購者不能改用吸血鬼搶（會順便升級、繞過「收購後不能升級」）
+    function test_VampireBlockedDuringLandWar() public {
         core.h_setTile(room, T5, bob, 1);
-        _takeover(carol, T5);
-        _takeover(bob, T5);
-        _takeover(carol, T5);
-        _takeover(bob, T5); // 買回滿 2 次
-        _passTo(alice);
-        core.h_land(room, alice, 0);
+        core.h_land(room, alice, T5);
+        vm.prank(alice);
+        core.takeoverTile(room);
+        vm.prank(bob);
+        core.buybackTile(room, true);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BuybackLimit.selector));
         core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.Vampire, T5));
     }
 
-    /// @notice 原地主用吸血鬼搶回也算 1 次買回；別人用吸血鬼搶不算。第 2 次買回後，高價收購也被擋
-    function test_VampireBuybackCounts() public {
+    /// @notice 吸血鬼不開搶地戰：搶到的人直接成為地主，原地主不能買回
+    function test_VampireMakesNewOwner() public {
         core.h_setTile(room, T5, bob, 1);
-        _vampire(carol, T5); // carol 搶走，不算
-        (,, uint8[24] memory buybacks) = core.getLand(room);
+        _vampire(carol, T5);
+        (, address[24] memory firstOwners, uint8[24] memory buybacks) = core.getLand(room);
+        assertEq(firstOwners[T5], carol);
         assertEq(buybacks[T5], 0);
-
-        _vampire(bob, T5); // 原地主 bob 用吸血鬼搶回：第 1 次
-        (address[24] memory owners,,) = core.getBoard(room);
-        assertEq(owners[T5], bob);
-        (,, buybacks) = core.getLand(room);
-        assertEq(buybacks[T5], 1);
-
-        _takeover(alice, T5); // alice 收購，不算
-        _vampire(bob, T5); // bob 再用吸血鬼搶回：第 2 次
-        (,, buybacks) = core.getLand(room);
-        assertEq(buybacks[T5], 2);
-
-        _passTo(carol);
-        core.h_land(room, carol, T5);
-        vm.prank(carol);
-        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.BuybackLimit.selector));
-        core.takeoverTile(room);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(MonopolyCore.NotTakeoverable.selector));
+        core.buybackTile(room, true);
     }
 
     /// @notice Rug Pull 清空後，地價、原地主、買回次數都重設；下一個買的人用基礎價買、成為原地主
     function test_RugPullResetsLand() public {
         core.h_setTile(room, T1, bob, 2);
         _takeover(carol, T1);
-        _takeover(bob, T1); // bob 買回第 1 次，地價 1152
+        _takeover(bob, T1); // bob 再收購，地價 1152
         _passTo(bob);
         vm.prank(bob);
         core.flashCombo(room, 0, _actions1(MonopolyCore.Skill.RugPull, T1));
@@ -1157,10 +1272,17 @@ contract FlashCarbonTest is Test {
         core.retireCarbon(room, 1);
     }
 
-    function test_PausedCouncilStillVotes() public {
+    function test_PausedCouncilCannotVote() public {
         uint256 id = dao.h_open(room, GreenDAO.Bill.CarbonLevy);
         vm.prank(alice);
         core.pauseGame(room);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(GreenDAO.VotingPaused.selector));
+        dao.vote(id, true);
+        assertFalse(dao.hasVoted(id, bob));
+
+        vm.prank(alice);
+        core.resumeGame(room);
         vm.prank(bob);
         dao.vote(id, true);
         assertTrue(dao.hasVoted(id, bob));

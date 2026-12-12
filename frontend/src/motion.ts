@@ -45,17 +45,26 @@ export function useWalkingPositions(targets: number[]): number[] {
   return shown;
 }
 
-/// 骰子點數：換了新點數時先亂跳一下再停在結果。key 用來分辨「同一回合」和「別人剛好擲出一樣的點數」
-export function useRollingDice(d1: number, d2: number, turnKey: string): { faces: [number, number]; rolling: boolean } {
+/// 骰子點數：key 換了（新的擲骰）時先亂跳一下再停在結果；key 用來分辨「別人剛好擲出一樣的點數」。
+/// ready 是「遊戲紀錄已經載入」：剛打開頁面、紀錄第一次載入時的變化只是補上舊資料，直接顯示不播動畫
+export function useRollingDice(
+  d1: number,
+  d2: number,
+  rollKey: string,
+  ready: boolean,
+): { faces: [number, number]; rolling: boolean } {
   const [faces, setFaces] = useState<[number, number]>([d1, d2]);
   const [rolling, setRolling] = useState(false);
-  const last = useRef(`${turnKey}|${d1},${d2}`);
+  const last = useRef(`${rollKey}|${d1},${d2}`);
+  const wasReady = useRef(ready);
 
   useEffect(() => {
-    const k = `${turnKey}|${d1},${d2}`;
+    const loading = !wasReady.current;
+    wasReady.current = ready;
+    const k = `${rollKey}|${d1},${d2}`;
     if (k === last.current) return;
     last.current = k;
-    if (!d1 || prefersReducedMotion()) {
+    if (!d1 || loading || prefersReducedMotion()) {
       setFaces([d1, d2]);
       return;
     }
@@ -76,7 +85,7 @@ export function useRollingDice(d1: number, d2: number, turnKey: string): { faces
       setFaces([d1, d2]);
       setRolling(false);
     };
-  }, [d1, d2, turnKey]);
+  }, [d1, d2, rollKey, ready]);
 
   return { faces, rolling };
 }

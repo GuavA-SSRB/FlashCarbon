@@ -91,6 +91,24 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
+    "name": "buybackTile",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "buy",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "carbon",
     "inputs": [],
     "outputs": [
@@ -1865,6 +1883,11 @@ export const monopolyAbi = [
   },
   {
     "type": "error",
+    "name": "AwaitingBuyback",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "BadNickname",
     "inputs": []
   },
@@ -2984,6 +3007,11 @@ export const daoAbi = [
   {
     "type": "error",
     "name": "VotingClosed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "VotingPaused",
     "inputs": []
   }
 ] as const;

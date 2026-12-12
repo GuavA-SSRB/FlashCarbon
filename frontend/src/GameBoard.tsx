@@ -82,7 +82,7 @@ export function Board({ game, logs, selected, onSelect, pick, onCancelPick, mark
         {replay ? (
           <ReplayCard key={replay.id} replay={replay} onClose={onCloseReplay} />
         ) : (
-          <DiceTray game={game} captions={captions} />
+          <DiceTray game={game} captions={captions} lastRoll={logs.find((l) => l.dice)} ready={logs.length > 0} />
         )}
         {pick ? (
           <div className="pick-banner" role="status">
@@ -364,10 +364,28 @@ function Die({ value, rolling }: { value: number; rolling: boolean }) {
   );
 }
 
-function DiceTray({ game, captions }: { game: GameView; captions: LogLine[] }) {
+/// 骰子盤：顯示全場最近一次擲骰，只有出現新的擲骰事件才播動畫。
+/// 不能用目前玩家鏈上的 lastDie：換人時那是對方上一輪的舊點數，會被當成新結果播動畫；
+/// 也不能只看「這回合擲了沒」：BOT 代打或擲完馬上結束回合時，輪詢還沒看到就換人了，那一擲永遠不會出現。
+function DiceTray({
+  game,
+  captions,
+  lastRoll,
+  ready,
+}: {
+  game: GameView;
+  captions: LogLine[];
+  lastRoll?: LogLine;
+  ready: boolean; // 遊戲紀錄已經載入（開局時至少有加入、開始遊戲的紀錄）
+}) {
   const cur = game.players[game.currentIdx];
   const playing = game.status === "Playing" && cur;
-  const { faces, rolling } = useRollingDice(cur?.die1 ?? 0, cur?.die2 ?? 0, `${game.round}:${game.currentIdx}`);
+  // 找不到擲骰紀錄（例如之後的事件超過紀錄上限被截掉）時，退回目前玩家鏈上的點數，不播動畫
+  const fallback = !lastRoll && game.rolled && cur ? cur : undefined;
+  const [d1, d2] = lastRoll?.dice ?? (fallback ? [fallback.die1, fallback.die2] : [0, 0]);
+  const { faces, rolling } = useRollingDice(d1, d2, lastRoll?.key ?? "", ready);
+  // 這一擲不是目前玩家的（換人後還沒擲）：淡化顯示並標出是誰擲的
+  const prev = !!lastRoll && lastRoll.actor?.toLowerCase() !== cur?.address.toLowerCase();
   const left = secondsLeft(game);
   const council = !!game.current && !game.current.executed; // 這一輪的法案還在表決
   const totalSmoke = game.players.reduce((s, p) => s + Number(p.smoke), 0);
@@ -392,7 +410,11 @@ function DiceTray({ game, captions }: { game: GameView; captions: LogLine[] }) {
               {playerName(game, cur.address)}
             </span>
           </div>
-          <div className="dice" aria-label={cur.die1 ? `骰子 ${cur.die1} 和 ${cur.die2}，共 ${cur.die1 + cur.die2}` : "還沒擲骰"}>
+          <div
+            className={`dice${prev ? " prev" : ""}`}
+            title={prev ? `上一擲：${playerName(game, lastRoll!.actor!)}` : undefined}
+            aria-label={!d1 ? "還沒擲骰" : `${prev ? `上一擲是 ${playerName(game, lastRoll!.actor!)} 的，` : ""}骰子 ${d1} 和 ${d2}，共 ${d1 + d2}`}
+          >
             <Die value={faces[0]} rolling={rolling} />
             <Die value={faces[1]} rolling={rolling} />
           </div>
@@ -458,12 +480,14 @@ function TileDetail({ game, tile, onClose }: { game: GameView; tile: number; onC
   if (has) {
     rows.push(
       ["每次擲骰產出", `${out}（同色系 3 塊同特化 ×2）`],
-      ["原地主", `${playerName(game, game.firstOwners[tile])}（買回 ${game.buybacks[tile]}/${MAX_BUYBACKS} 次）`],
       [
         "高價收購",
-        game.buybacks[tile] >= MAX_BUYBACKS ? "原地主已買回 2 次，這塊地鎖定" : takeoverPrice(price, level).toLocaleString("en-US"),
+        game.buybacks[tile] >= MAX_BUYBACKS ? `地主這回合已買回 ${MAX_BUYBACKS} 次，鎖定到回合結束` : takeoverPrice(price, level).toLocaleString("en-US"),
       ],
     );
+    // 搶地戰中：地主欄還是被收購前的人，可以在這回合內買回
+    if (game.firstOwners[tile] !== owner || game.buybacks[tile] > 0)
+      rows.push(["搶地戰", `${playerName(game, game.firstOwners[tile])} 這回合已買回 ${game.buybacks[tile]}/${MAX_BUYBACKS} 次`]);
   }
   return (
     <div className="detail">
