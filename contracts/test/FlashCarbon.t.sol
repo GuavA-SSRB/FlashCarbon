@@ -60,6 +60,10 @@ contract TestCore is MonopolyCore {
         pools[roomId][pool] = Pool(c, y);
     }
 
+    function h_maybeInject(uint256 roomId, uint256 rnd) external {
+        _maybeInject(roomId, rooms[roomId], rnd);
+    }
+
     // 下面是把 internal 的常數和函式包成 external，給測試讀
     function h_MAX_PLAYERS() external pure returns (uint256) {
         return MAX_PLAYERS;
@@ -1734,7 +1738,7 @@ contract FlashCarbonTest is Test {
         core.carbonFlash(room, FOREST, 434, _arb(FOREST, CITY, 2));
         MonopolyCore.PlayerState memory p = core.getPlayer(room, alice);
         assertEq(p.chips, 5_000 + 80);
-        assertEq(p.smoke, 30 + 20);
+        assertEq(p.smoke, 30); // 碳權閃電貸不排黑煙
         assertEq(carbon.balanceOf(alice), 0);
         (uint256 c, uint256 y) = _pool(FOREST);
         assertEq(c, 28);
@@ -1744,7 +1748,7 @@ contract FlashCarbonTest is Test {
         assertEq(y, 4_500 - 523);
     }
 
-    /// @notice 還不出錢 → 整筆回滾：池子、黑煙、松果、碳權、使用次數全部還原
+    /// @notice 還不出錢 → 整筆回滾：池子、黑煙、松果、碳權全部還原
     function test_CarbonFlashRevertsWhenCannotRepay() public {
         core.h_setChips(room, alice, 0);
         // 同一個池子買 2 賣 2 一定虧：買 434、賣回 423，要還 434 + 9 = 443
@@ -1758,7 +1762,6 @@ contract FlashCarbonTest is Test {
         assertEq(core.getPlayer(room, alice).smoke, 30);
         assertEq(core.getPlayer(room, alice).chips, 0);
         assertEq(carbon.balanceOf(alice), 0);
-        assertEq(core.carbonFlashRound(room, alice), 0);
     }
 
     /// @notice 結束時碳權數量要跟開始時一樣：不能用閃電貸到另一半邊的交易所囤貨或出貨
@@ -1773,16 +1776,73 @@ contract FlashCarbonTest is Test {
         core.carbonFlash(room, FOREST, 1_000, _flash1(MonopolyCore.CarbonOp.Sell, CITY, 2, 0));
     }
 
-    function test_CarbonFlashOncePerRound() public {
+    /// @notice 沒有次數限制：同一回合可以連用兩次，黑煙都不會增加
+    function test_CarbonFlashTwiceSameRound() public {
+        core.h_setPool(room, CITY, 15, 4_500);
         vm.startPrank(alice);
-        core.carbonFlash(room, FOREST, 434, _arb(FOREST, FOREST, 2));
-        vm.expectRevert(MonopolyCore.CarbonFlashUsed.selector);
-        core.carbonFlash(room, FOREST, 434, _arb(FOREST, FOREST, 2));
+        core.carbonFlash(room, FOREST, 434, _arb(FOREST, CITY, 2));
+        core.carbonFlash(room, FOREST, 1_000, _arb(FOREST, CITY, 1));
         vm.stopPrank();
+        assertEq(core.getPlayer(room, alice).smoke, 30);
+        assertEq(carbon.balanceOf(alice), 0);
+        (uint256 c,) = _pool(FOREST);
+        assertEq(c, 27);
+        (c,) = _pool(CITY);
+        assertEq(c, 18);
+    }
 
-        core.h_setRound(room, 2);
-        vm.prank(alice);
-        core.carbonFlash(room, FOREST, 500, _arb(FOREST, FOREST, 2));
+    // ───────────── 擲骰時隨機注入碳權 ─────────────
+
+    /// @notice 3 人局：rnd 是 3 的倍數才注入；除以 3 後最低位元選池子，第 8 位元起選 2～4 片
+    function test_InjectCarbonPicksPoolAndAmount() public {
+        uint256 supply = carbon.balanceOf(address(core));
+
+        core.h_maybeInject(room, 1); // 3 的餘數不是 0 → 不注入
+        core.h_maybeInject(room, 5);
+        assertEq(carbon.balanceOf(address(core)), supply);
+
+        vm.expectEmit(true, false, false, true);
+        emit MonopolyCore.CarbonInjected(room, FOREST, 2);
+        core.h_maybeInject(room, 0);
+        (uint256 c, uint256 y) = _pool(FOREST);
+        assertEq(c, 32);
+        assertEq(y, 6_000); // 只加碳權、不加松果
+
+        core.h_maybeInject(room, 3 * (1 + (2 << 8))); // 城市池、2 + 2 = 4 片
+        (c, y) = _pool(CITY);
+        assertEq(c, 19);
+        assertEq(y, 3_000);
+        assertEq(carbon.balanceOf(address(core)), supply + 6); // 池子的 cTON 由合約實際持有
+
+        core.h_setRound(room, 3); // 第 3 回合起不再注入
+        core.h_maybeInject(room, 0);
+        assertEq(carbon.balanceOf(address(core)), supply + 6);
+    }
+
+    /// @notice 擲很多次骰子：只在前 2 回合注入、每次 2～4 片，池子帳本和合約持有的 cTON 保持一致
+    function test_RollSometimesInjectsCarbon() public {
+        uint256 injected;
+        for (uint256 i = 0; i < 40; i++) {
+            (uint256 f,) = _pool(FOREST);
+            (uint256 c,) = _pool(CITY);
+            uint256 before = f + c;
+            (,,,, uint16 round,,,,,) = core.getRoom(room);
+            vm.prevrandao(bytes32(i));
+            address who = [alice, bob, carol][_currentIdx()];
+            core.h_setSmoke(room, who, 0);
+            vm.prank(who);
+            core.rollDice(room);
+            (f,) = _pool(FOREST);
+            (c,) = _pool(CITY);
+            uint256 added = f + c - before;
+            assertTrue(added == 0 || (added >= 2 && added <= 4 && round <= 2));
+            if (added > 0) injected++;
+            assertEq(carbon.balanceOf(address(core)), f + c);
+            if (core.roomStatus(room) != MonopolyCore.Status.Playing) break;
+            vm.prank(who);
+            core.endTurn(room);
+        }
+        assertGt(injected, 0);
     }
 
     /// @notice 不是自己的回合、而且被碳債鎖定，也能用碳權閃電貸
@@ -1792,7 +1852,7 @@ contract FlashCarbonTest is Test {
         vm.prank(bob);
         core.carbonFlash(room, FOREST, 434, _arb(FOREST, CITY, 2));
         assertEq(core.getPlayer(room, bob).chips, 5_000 + 80);
-        assertEq(core.getPlayer(room, bob).smoke, 170);
+        assertEq(core.getPlayer(room, bob).smoke, 150);
     }
 
     function test_CarbonFlashBorrowRules() public {

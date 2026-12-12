@@ -44,7 +44,6 @@ import {
   MAX_BUYBACKS,
   RUG_PULL,
   SMOKE_LOCK,
-  SMOKE_PER_FLASH,
   fmt,
 } from "./rules";
 import {
@@ -908,7 +907,7 @@ const CARBON_OPS = ["買入", "賣出"];
 
 /// 碳權閃電貸：從某個池子借松果，同一筆交易內在兩個交易所之間買賣碳權再還清。
 /// 用途是跨池價差套利；結束時碳權數量要跟開始時一樣（買進和賣出的片數相同）。
-/// 不用等自己的回合、碳債鎖定時也能用；每人每回合 1 次；手續費 2%、借款時黑煙 +20。
+/// 不用等自己的回合、碳債鎖定時也能用；沒有次數限制、不排黑煙；手續費 2%。
 function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me: PlayerView; roomId: bigint; busy: boolean; act: Act }) {
   const cheap = Number(game.pools[0].chips * game.pools[1].carbon > game.pools[1].chips * game.pools[0].carbon);
   const [borrowPool, setBorrowPool] = useState(0);
@@ -980,7 +979,7 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
 
   return (
     <details open>
-      <summary>💧 碳權閃電貸：跨池套利（任何時候都能用，每回合 1 次）</summary>
+      <summary>💧 碳權閃電貸：跨池套利（任何時候都能用，不限次數、不排黑煙）</summary>
       <div className="muted small">
         {samePrice
           ? "兩個交易所價格一樣，現在沒有套利空間。"
@@ -998,7 +997,7 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
         借
         <input value={borrow} onChange={(e) => setBorrow(e.target.value.replace(/\D/g, ""))} />
         <span className="muted">
-          手續費 {CARBON_FLASH_FEE.toString()}% 回到借款的池子；借款時黑煙 +{SMOKE_PER_FLASH.toString()}
+          手續費 {CARBON_FLASH_FEE.toString()}% 回到借款的池子；不排黑煙
         </span>
         <button className="secondary" onClick={autofill}>
           一鍵填入：最佳低買高賣
@@ -1042,12 +1041,12 @@ function CarbonFlashPanel({ game, me, roomId, busy, act }: { game: GameView; me:
           </button>
         )}
         <button
-          disabled={busy || game.carbonFlashUsed || problem !== "" || steps.length === 0}
+          disabled={busy || problem !== "" || steps.length === 0}
           onClick={() =>
             act("碳權閃電貸", () => send({ ...core, functionName: "carbonFlash", args: [roomId, borrowPool, b, actions] }))
           }
         >
-          {game.carbonFlashUsed ? "這回合已用過" : "💧 發動"}
+          💧 發動
         </button>
       </div>
     </details>

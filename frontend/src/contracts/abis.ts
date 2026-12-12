@@ -154,30 +154,6 @@ export const monopolyAbi = [
   },
   {
     "type": "function",
-    "name": "carbonFlashRound",
-    "inputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "checkIn",
     "inputs": [
       {
@@ -1139,6 +1115,31 @@ export const monopolyAbi = [
   },
   {
     "type": "event",
+    "name": "CarbonInjected",
+    "inputs": [
+      {
+        "name": "roomId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "pool",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "CarbonProduced",
     "inputs": [
       {
@@ -1907,11 +1908,6 @@ export const monopolyAbi = [
         "internalType": "uint256"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "CarbonFlashUsed",
-    "inputs": []
   },
   {
     "type": "error",

@@ -85,7 +85,6 @@ export interface GameView {
   firstOwners: Address[]; // 原地主
   buybacks: number[]; // 原地主買回的次數（高價收購或吸血鬼搶回都算）
   pools: [PoolView, PoolView]; // 森林、城市兩個碳權池
-  carbonFlashUsed: boolean; // 我這回合已經用過碳權閃電貸
   current?: ProposalView; // 這一輪的法案（第 1 輪沒有）
 }
 
@@ -139,13 +138,12 @@ async function readProposal(roomId: bigint, round: number): Promise<ProposalView
 
 async function loadGame(roomId: bigint): Promise<GameView> {
   const block = await publicClient.getBlock();
-  const [room, board, land, forest, city, flashRound, pause] = await Promise.all([
+  const [room, board, land, forest, city, pause] = await Promise.all([
     publicClient.readContract({ ...core, functionName: "getRoom", args: [roomId], blockNumber: block.number }),
     publicClient.readContract({ ...core, functionName: "getBoard", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getLand", args: [roomId] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 0] }),
     publicClient.readContract({ ...core, functionName: "getPool", args: [roomId, 1] }),
-    publicClient.readContract({ ...core, functionName: "carbonFlashRound", args: [roomId, myAddress() ?? ZERO] }),
     publicClient.readContract({ ...core, functionName: "pauseState", args: [roomId], blockNumber: block.number }),
   ]);
   const [paused, pausedAt] = pause;
@@ -216,7 +214,6 @@ async function loadGame(roomId: bigint): Promise<GameView> {
       { carbon: forest[0], chips: forest[1] },
       { carbon: city[0], chips: city[1] },
     ],
-    carbonFlashUsed: Number(flashRound) === r,
     current,
   };
 }
@@ -382,6 +379,8 @@ function describe(name: string, args: any, g: GameView): string {
       return `⚡ ${n(args.player)} 閃電貸借 ${args.borrowed}、發動 ${args.actions} 個技能，還清本息（利息 ${args.interest}）`;
     case "CarbonFlash":
       return `💧 ${n(args.player)} 碳權閃電貸借 ${args.borrow}、跨池買賣 ${args.actions} 步，還清本息（手續費 ${args.fee} 回到池子）`;
+    case "CarbonInjected":
+      return `🌧️ ${POOLS[Number(args.pool)].name}湧入 ${args.amount} 片碳權，價格下跌`;
     case "SkillUsed":
       return `🪄 ${n(args.player)} 發動「${SKILLS[Number(args.skill)].name}」${Number(args.skill) === 2 ? "" : `→「${tile(args.target)}」`}`;
     case "CarbonTraded":

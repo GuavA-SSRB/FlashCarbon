@@ -40,7 +40,7 @@ contract MonopolyCore {
     uint256 internal constant FUEL_SMOKE = 10; // 每次擲骰一定增加的黑煙（燃料），不能用碳權代替
 
     uint256 internal constant SMOKE_LOCK = 100; // 黑煙值超過這個數字就不能擲骰
-    uint256 internal constant SMOKE_PER_FLASH = 20; // 每次閃電貸
+    uint256 internal constant SMOKE_PER_FLASH = 20; // 每次技能閃電貸（碳權閃電貸不排黑煙）
     uint256 internal constant SMOKE_FACTORY = 20; // 踩到黑煙工廠
     uint256 internal constant SMOKE_CUT_PER_RETIRE = 25; // 每銷毀 1 片碳權抵銷的黑煙
     uint256 internal constant BOT_SMOKE_TARGET = 25; // BOT 把黑煙壓到低於這個值
@@ -59,6 +59,11 @@ contract MonopolyCore {
     uint256 internal constant CITY_POOL_CHIPS = 3_000;
     uint256 internal constant AMM_FEE_BPS = 100; // 每筆交易 1% 手續費，留在池子裡
     uint256 internal constant CARBON_FLASH_FEE = 2; // % 碳權閃電貸手續費，付回借款的池子
+    // 前 INJECT_ROUNDS 回合，每次擲骰有 1/玩家人數 的機率隨機挑一個池子注入碳權（平均每回合 1 次），
+    // 拉開兩池價差，讓碳權閃電貸有套利空間
+    uint16 internal constant INJECT_ROUNDS = 2;
+    uint256 internal constant INJECT_MIN = 2; // 最少注入片數
+    uint256 internal constant INJECT_SPAN = 3; // 注入片數 = INJECT_MIN + 0～(INJECT_SPAN-1)，即 2～4 片
 
     // 森林議會法案 1：全面碳稅
     uint256 internal constant LEVY_PER_SMOKE = 5; // 每點黑煙繳幾松果
@@ -175,7 +180,6 @@ contract MonopolyCore {
     uint256 private nonce;
 
     mapping(uint256 => Pool[2]) internal pools; // roomId => 這個房間的兩個碳權池（森林、城市）
-    mapping(uint256 => mapping(address => uint16)) public carbonFlashRound; // roomId => 玩家 => 最近一次碳權閃電貸的回合
     mapping(uint256 => mapping(address => string)) public nicknames; // roomId => 玩家 => 綽號（所有人可見）
     mapping(uint256 => mapping(bytes32 => bool)) internal nicknameTaken; // roomId => keccak256(綽號) => 已被使用
 
@@ -206,6 +210,7 @@ contract MonopolyCore {
         uint256 indexed roomId, address indexed player, uint8 pool, bool isBuy, uint256 amount, uint256 chips
     );
     event CarbonFlash(uint256 indexed roomId, address indexed player, uint256 borrow, uint256 fee, uint256 actions);
+    event CarbonInjected(uint256 indexed roomId, uint8 pool, uint256 amount);
     event CarbonRetired(uint256 indexed roomId, address indexed player, uint256 amount, uint256 counted);
     event PlayerAway(uint256 indexed roomId, address indexed player);
     event PlayerBack(uint256 indexed roomId, address indexed player);
@@ -253,7 +258,6 @@ contract MonopolyCore {
     error InsufficientCarbon();
     error PoolDepleted(); // 池子至少要留 1 片碳權
     error Slippage(uint256 limit, uint256 actual); // 成交價超出滑點保護
-    error CarbonFlashUsed(); // 這回合已經用過碳權閃電貸
     error BadPool(); // 交易所編號只能是 FOREST 或 CITY
     error CarbonChanged(uint256 before, uint256 afterwards); // 碳權閃電貸結束時碳權數量必須和開始時一樣
     error ZeroAmount();
@@ -460,6 +464,7 @@ contract MonopolyCore {
         }
         p.position = uint8(next);
         emit DiceRolled(roomId, who, d1, d2, uint8(next));
+        _maybeInject(roomId, r, rnd >> 128); // 高位元，和骰子、落點用的低位元分開
 
         // 4) 結算落點
         _resolveTile(roomId, r, p, who, uint8(next), rnd >> 16);
@@ -897,7 +902,7 @@ contract MonopolyCore {
     /// @notice 從 borrowPool 借松果，在同一筆交易內於兩個交易所之間買賣碳權，最後連本帶利還回 borrowPool。
     ///         用途是跨池價差套利：便宜的池子買、貴的池子賣。
     ///         結束時手上的碳權數量必須和開始時一樣（不能拿來囤貨或繞過「只能在所在半邊交易」），
-    ///         不用等自己的回合，碳債鎖定時也能用；每人每回合限 1 次。
+    ///         不用等自己的回合，碳債鎖定時也能用；不排黑煙、沒有次數限制。
     /// @dev 借出的松果一定會在同一筆交易內還回來（否則整筆 revert），所以定價時不從池子扣掉；
     ///      借款上限 = borrowPool 目前的松果存量。
     function carbonFlash(uint256 roomId, uint8 borrowPool, uint256 borrow, CarbonAction[] calldata actions)
@@ -909,16 +914,13 @@ contract MonopolyCore {
     {
         Room storage r = rooms[roomId];
         PlayerState storage p = states[roomId][msg.sender];
-        if (carbonFlashRound[roomId][msg.sender] == r.round) revert CarbonFlashUsed();
-        carbonFlashRound[roomId][msg.sender] = r.round;
         if (borrow == 0) revert ZeroAmount();
         Pool storage pl = _pool(roomId, borrowPool);
         if (borrow > pl.chips) revert BorrowTooLarge();
         uint256 carbonBefore = carbon.balanceOf(msg.sender);
 
-        // 借款
+        // 借款（不排黑煙）
         p.chips += borrow;
-        _addSmoke(roomId, p, msg.sender, SMOKE_PER_FLASH);
 
         for (uint256 i = 0; i < actions.length; i++) {
             CarbonAction calldata a = actions[i];
@@ -1130,6 +1132,19 @@ contract MonopolyCore {
 
     function _divUp(uint256 a, uint256 b) internal pure returns (uint256) {
         return a == 0 ? 0 : (a - 1) / b + 1;
+    }
+
+    /// @notice 前 INJECT_ROUNDS 回合擲骰時，有 1/玩家人數 的機率隨機挑一個池子注入 INJECT_MIN～INJECT_MIN+INJECT_SPAN-1 片碳權
+    ///         （只加碳權、不加松果，那個池子的價格會下跌）
+    function _maybeInject(uint256 roomId, Room storage r, uint256 rnd) internal {
+        uint256 n = r.players.length;
+        if (r.round > INJECT_ROUNDS || rnd % n != 0) return;
+        rnd /= n;
+        uint8 pool = uint8(rnd % 2);
+        uint256 amount = INJECT_MIN + ((rnd >> 8) % INJECT_SPAN);
+        pools[roomId][pool].carbon += amount;
+        carbon.mint(address(this), amount);
+        emit CarbonInjected(roomId, pool, amount);
     }
 
     function _random(uint256 roomId) internal returns (uint256) {

@@ -167,7 +167,6 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   InsufficientCarbon: () => "你的碳權數量不足",
   PoolDepleted: () => "交易所至少要留 1 片碳權，買不了這麼多",
   Slippage: (a) => `價格變動超出滑點保護（上限 ${a[0]}，實際 ${a[1]}），請看最新報價再試`,
-  CarbonFlashUsed: () => "這回合已經用過碳權閃電貸（每人每回合 1 次）",
   BadPool: () => "交易所只有森林（0）和城市（1）兩個",
   CarbonChanged: (a) => `碳權閃電貸結束時碳權數量要跟開始時一樣（開始 ${a[0]} 片，結束 ${a[1]} 片）：買進和賣出的片數要相同`,
   ZeroAmount: () => "數量或借款不能是 0",
