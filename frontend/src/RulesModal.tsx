@@ -6,6 +6,9 @@ import {
   AWAY_TIMEOUT,
   BOT_SMOKE_TARGET,
   CARBON_FLASH_FEE,
+  INJECT_MIN,
+  INJECT_ROUNDS,
+  INJECT_SPAN,
   CARBON_TAX_PER_SMOKE,
   CHANCE,
   FLASH_MAX_BORROW,
@@ -182,8 +185,9 @@ function RulesContent() {
           ))}
           <li>持有任何保護區時，技能產生的黑煙減半（排碳防禦護盾）。</li>
           <li>
-            碳權閃電貸：隨時能用、被鎖定也能用，每人每回合 1 次。從一個交易所借松果，在兩個交易所之間低買高賣，買進和賣出的片數要一樣；手續費{" "}
-            {CARBON_FLASH_FEE.toString()}%，借款黑煙 +{SMOKE_PER_FLASH.toString()}。
+            碳權閃電貸：隨時能用、被鎖定也能用，不限次數。從一個交易所借松果，在兩個交易所之間低買高賣，買進和賣出的片數要一樣；手續費{" "}
+            {CARBON_FLASH_FEE.toString()}%，不排黑煙。前 {INJECT_ROUNDS} 回合，每次擲骰有「1 / 玩家人數」的機率（平均每回合 1 次）隨機挑一個交易所湧入{" "}
+            {INJECT_MIN.toString()}～{(INJECT_MIN + INJECT_SPAN - 1n).toString()} 片碳權（那邊價格下跌），兩邊價差就是套利機會。
           </li>
         </ul>
       </section>

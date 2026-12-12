@@ -12,12 +12,16 @@ export const AWAY_TIMEOUT = 15; // 秒：已經離線的玩家輪到時只等這
 export const BOT_SMOKE_TARGET = 25n; // BOT 把黑煙壓到低於這個值
 export const GROUP_BONUS = 2;
 export const SMOKE_LOCK = 100n;
-export const SMOKE_PER_FLASH = 20n; // 技能閃電貸和碳權閃電貸共用
+export const SMOKE_PER_FLASH = 20n; // 只有技能閃電貸用（碳權閃電貸不排黑煙）
 export const SMOKE_FACTORY = 20n;
 export const FLASH_RATE = 5n; // %
 export const FLASH_RATE_GROUP = 3n; // % 集齊同色系（微電網共鳴）
 export const FLASH_MAX_BORROW = 30_000n;
 export const CARBON_FLASH_FEE = 2n; // %
+// 前 INJECT_ROUNDS 回合，每次擲骰有 1/玩家人數 的機率隨機挑一個池子注入 INJECT_MIN～INJECT_MIN+INJECT_SPAN-1 片碳權
+export const INJECT_ROUNDS = 2;
+export const INJECT_MIN = 2n;
+export const INJECT_SPAN = 3n;
 export const LEVY_PER_SMOKE = 5n;
 export const LEVY_TURNS = 3;
 export const TAKEOVER_PCT = 120n; // 高價收購、吸血鬼奪地都付目前價值（含升級）的 120%，地價本身也漲 120%
