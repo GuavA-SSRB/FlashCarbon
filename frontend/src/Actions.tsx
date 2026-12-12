@@ -118,7 +118,7 @@ export function Actions(props: Props) {
       {game.paused && <div className="toast bad">遊戲暫停中，等房主按「繼續」。議會仍可投票。</div>}
       {locked && (
         <div className="toast bad">
-          黑煙超過 {SMOKE_LOCK.toString()}，擲骰和技能組合技被鎖定。到「交易所」買碳權銷毀、用碳權閃電貸自救，或直接結束回合。
+          黑煙超過 {SMOKE_LOCK.toString()}，被鎖住了：先到「交易所」買碳權銷毀，或結束回合。
         </div>
       )}
 
@@ -320,8 +320,8 @@ function MarketPanel({ game, roomId, busy, act, me }: PanelProps) {
         </button>
       </div>
       <Hint>
-        只能在你所在半邊棋盤的交易所買賣（第 0～11 格森林、12～23 格城市）。買越多越貴、賣越多越便宜；手續費 1% 留在池子裡。送出時容許 2%
-        滑點。銷毀每片抵 {SMOKE_CUT.toString()} 黑煙，沒有補貼；要先抵掉身上的黑煙，多出來的片數才算淨零進度。
+        只能在所在半邊的交易所買賣（森林 0～11 格、城市 12～23 格），手續費 1%，報價變動超過 2% 會自動取消。銷毀 1 片黑煙 −
+        {SMOKE_CUT.toString()}，清完黑煙後多燒的才算淨零進度。
       </Hint>
     </section>
   );
@@ -347,7 +347,7 @@ function FlashComboPanel({ game, roomId, busy, act, me, canAct, locked, stage, a
   async function launch() {
     // 送出前先記下預覽，回滾時照它重播（回滾的交易不會留下任何紀錄）
     const pv = previewFlashCombo(game, me.address, borrowN, slots);
-    const r = await act("閃電貸組合技", call("flashCombo", [roomId, borrowN, slots.map((s) => ({ skill: s.skill, target: s.target }))]));
+    const r = await act("技能閃電貸", call("flashCombo", [roomId, borrowN, slots.map((s) => ({ skill: s.skill, target: s.target }))]));
     if (r.ok || r.error !== "RepayFailed") return;
     const signed = (x: bigint) => (x >= 0n ? `+${fmt(x)}` : `−${fmt(-x)}`);
     stage.showReplay({
@@ -367,8 +367,8 @@ function FlashComboPanel({ game, roomId, busy, act, me, canAct, locked, stage, a
   return (
     <section className="panel">
       <h4>
-        技能組合技
-        <span className="muted small">借錢、連發最多 3 個技能，還不出來就整筆回滾</span>
+        技能閃電貸
+        <span className="muted small">借錢連發最多 3 個技能，還不出來就整筆取消</span>
       </h4>
       <div className="row">
         <label className="field">
@@ -480,7 +480,7 @@ function FlashComboPanel({ game, roomId, busy, act, me, canAct, locked, stage, a
           disabled={busy || !canAct || locked}
           onClick={launch}
         >
-          <Icon name="bolt" size={16} /> 發動組合技
+          <Icon name="bolt" size={16} /> 發動
         </button>
       </div>
     </section>
@@ -503,7 +503,7 @@ function FlashComboPreview({ game, me, borrow, slots }: { game: GameView; me: Pl
           夠還。還款後松果 {fmt(me.chips)} → {fmt(pv.after)}（{signed(pv.after - me.chips)}）
         </div>
       ) : (
-        <div className="verdict">還差 {fmt(pv.short)} 松果，送出會整筆回滾（RepayFailed）</div>
+        <div className="verdict">還差 {fmt(pv.short)} 松果，送出會因還不出錢而整筆取消</div>
       )}
       <ol className="ledger">
         <li>
@@ -521,7 +521,7 @@ function FlashComboPreview({ game, me, borrow, slots }: { game: GameView; me: Pl
             </span>
             <span>
               松果 {signed(s.chips)}，黑煙 +{s.smoke.toString()}
-              {s.shield && "（護盾減半）"}
+              {s.shield && "（有保護區，減半）"}
             </span>
           </li>
         ))}
@@ -543,7 +543,7 @@ function FlashComboPreview({ game, me, borrow, slots }: { game: GameView; me: Pl
           <span>黑煙</span>
           <span>
             {pv.smokeBefore.toString()} → {pv.smokeAfter.toString()}
-            {pv.smokeAfter > SMOKE_LOCK && `（超過 ${SMOKE_LOCK}，之後會被碳債鎖定）`}
+            {pv.smokeAfter > SMOKE_LOCK && `（超過 ${SMOKE_LOCK}，之後會被鎖住）`}
           </span>
         </li>
       </ol>
@@ -647,12 +647,12 @@ function CarbonFlashPanel({ game, roomId, busy, act, me, stage, active }: PanelP
     <section className="panel">
       <h4>
         碳權閃電貸
-        <span className="muted small">跨池套利，任何時候都能用，不限次數、不排黑煙</span>
+        <span className="muted small">便宜那邊買、貴那邊賣，隨時可用、不排黑煙</span>
       </h4>
       <p className="small">
         {samePrice
-          ? "兩個交易所價格一樣，現在沒有套利空間。"
-          : `${POOLS[cheap].name}比較便宜（${poolPrice(game.pools[cheap])} 對 ${poolPrice(game.pools[1 - cheap])}）：便宜的池子買、貴的池子賣。也可以直接點棋盤中央的行情板。`}
+          ? "兩邊價格一樣，現在沒有價差。"
+          : `${POOLS[cheap].name}比較便宜（${poolPrice(game.pools[cheap])} 對 ${poolPrice(game.pools[1 - cheap])}）。也可以點棋盤中央的行情板。`}
         <button className="link" onClick={() => autofill()}>
           一鍵填入最佳低買高賣
         </button>

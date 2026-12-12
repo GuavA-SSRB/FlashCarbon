@@ -25,7 +25,9 @@ contract MonopolyCore {
     // 秒：同一回合卡這麼久，代表沒有任何分頁開著（有分頁就會在 TURN_TIMEOUT 內換人），任何人都能結束遊戲
     uint256 internal constant ABANDON_TIMEOUT = 600;
     uint256 internal constant START_CHIPS = 5_000;
-    uint256 internal constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷（數值待檢討，見 README）
+    uint256 internal constant START_SMOKE = 30; // 開局黑煙：一開始就有碳債，淨零路線要先銷毀碳權抵銷
+    // 後手補償：開局時第 i 位（從 0 算）拿到 i × 3 片碳權，抵銷越晚行動越吃虧的先手優勢
+    uint256 internal constant LATE_SEAT_CARBON = 3;
     uint256 internal constant GO_SALARY = 1_000;
     uint256 internal constant WIN_CHIPS = 12_000;
     uint256 internal constant WIN_RETIRED = 40; // 只算超過抵銷黑煙的那一部分（見 retireCarbon）
@@ -380,6 +382,9 @@ contract MonopolyCore {
         pools[roomId][FOREST] = Pool(FOREST_POOL_CARBON, FOREST_POOL_CHIPS);
         pools[roomId][CITY] = Pool(CITY_POOL_CARBON, CITY_POOL_CHIPS);
         carbon.mint(address(this), FOREST_POOL_CARBON + CITY_POOL_CARBON);
+        for (uint256 i = 1; i < r.players.length; i++) {
+            carbon.mint(r.players[i], i * LATE_SEAT_CARBON);
+        }
         emit GameStarted(roomId);
     }
 
