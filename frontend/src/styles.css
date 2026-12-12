@@ -588,6 +588,9 @@ button.retire:hover:not(:disabled) { background: #479a60; }
 .flow { list-style: none; counter-reset: flow; display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; padding: 0; }
 .flow li { counter-increment: flow; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 99px; background: var(--paper); font-size: 13px; }
 .flow li::before { content: counter(flow); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--moss); color: #fff; font-size: 11px; font-weight: 700; }
+.rule-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.rule-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 99px; background: var(--paper); font-size: 13px; white-space: nowrap; }
+.rules-body li .icon { vertical-align: -2px; }
 @media (max-width: 640px) { .win-cards { grid-template-columns: 1fr; } .rules-head, .rules-body { padding-left: 14px; padding-right: 14px; } }
 
 /* ===== 手機 ===== */

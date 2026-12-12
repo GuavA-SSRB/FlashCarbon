@@ -202,7 +202,7 @@ export function ReportCard({ game, roomId, logs }: { game: GameView; roomId: big
       <h3>賽後學習報告卡</h3>
       <ul>
         <li>
-          你在這台裝置上觸發的閃電貸「原子性回滾」：{readRollbacks(roomId)} 次 —— 回滾的交易不會留下任何鏈上狀態，就像從沒發生過。
+          閃電貸還不出錢、整筆取消（原子性回滾）：{readRollbacks(roomId)} 次 —— 取消的交易在鏈上不留痕跡。
         </li>
         <li>
           全場淨零進度（不含抵銷黑煙的碳權）：{totalRetired.toString()} 片；全場剩餘黑煙：{totalSmoke.toString()}

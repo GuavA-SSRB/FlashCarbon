@@ -68,7 +68,7 @@ export function Players({ game }: { game: GameView }) {
                 </span>
               )}
               {p.address === me && i === game.currentIdx && <span className="pill now">你的回合</span>}
-              <span className={`p-smoke${locked ? " locked" : ""}`} title={`黑煙 ${smoke}，超過 ${SMOKE_LOCK} 會被碳債鎖定`}>
+              <span className={`p-smoke${locked ? " locked" : ""}`} title={`黑煙 ${smoke}，超過 ${SMOKE_LOCK} 會被鎖住`}>
                 <Icon name="smoke" size={15} />
                 {smoke}
               </span>

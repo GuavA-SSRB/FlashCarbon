@@ -152,10 +152,10 @@ describe("previewFlashCombo：和合約順序有關的細節", () => {
     expect(previewFlashCombo(full, alice, 1_000n, [act(ROBIN_HOOD)]).interest).toBe(30n);
   });
 
-  it("碳債鎖定時不能發動", () => {
+  it("黑煙鎖住時不能發動", () => {
     const pv = previewFlashCombo(game({ smoke: { [alice]: 101n }, chips: { [bob]: 9_000n } }), alice, 0n, [act(ROBIN_HOOD)]);
     expect(pv.ok).toBe(false);
-    expect(pv.error).toMatch(/鎖定/);
+    expect(pv.error).toMatch(/鎖住/);
   });
 });
 

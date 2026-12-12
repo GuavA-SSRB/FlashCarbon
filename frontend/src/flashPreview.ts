@@ -70,7 +70,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
   let error: string | undefined;
 
   // flashCombo 開頭的檢查
-  if (smoke > SMOKE_LOCK) error = `黑煙 ${smoke} 超過 ${SMOKE_LOCK}，被碳債鎖定，不能發動`;
+  if (smoke > SMOKE_LOCK) error = `黑煙 ${smoke} 超過 ${SMOKE_LOCK}，被鎖住，不能發動`;
   if (borrow > FLASH_MAX_BORROW) error ||= `借款上限 ${fmt(FLASH_MAX_BORROW)}`;
   const resonance = hasFullGroup(owners, me);
   const maxActions = resonance ? SKILL_SLOTS + 1 : SKILL_SLOTS;

@@ -402,7 +402,7 @@ function DiceTray({ game, captions }: { game: GameView; captions: LogLine[] }) {
           </div>
         </>
       )}
-      <div className="world-smoke" title={`全場黑煙 ${totalSmoke}（每人超過 ${SMOKE_LOCK} 會被碳債鎖定）`}>
+      <div className="world-smoke" title={`全場黑煙 ${totalSmoke}（每人超過 ${SMOKE_LOCK} 會被鎖住）`}>
         <Icon name="smoke" size={15} />
         全場黑煙
         <span className="meter">
