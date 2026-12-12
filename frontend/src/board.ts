@@ -117,19 +117,19 @@ export const SKILLS = [
   {
     id: 0,
     name: "吸血鬼攻擊",
-    desc: `付目前價值（含升級）${VAMPIRE.payPct}% 給屋主，強制奪地並升 1 級（黑煙 +${VAMPIRE.smoke}；買回滿 2 次的地不能搶）`,
+    desc: `付目前價值 ${VAMPIRE.payPct}% 強制搶地，並升 1 級（黑煙 +${VAMPIRE.smoke}）`,
     needsTarget: true,
   },
   {
     id: 1,
     name: "地毯式抽池 Rug Pull",
-    desc: `拆掉自己 ${RUG_PULL.minLevel} 級以上的地，變現 ${Number(RUG_PULL.payoutPct) / 100} 倍基礎價（黑煙 +${RUG_PULL.smoke}）`,
+    desc: `拆掉自己 ${RUG_PULL.minLevel} 級以上的地，換 ${Number(RUG_PULL.payoutPct) / 100} 倍基礎價（黑煙 +${RUG_PULL.smoke}）`,
     needsTarget: true,
   },
   {
     id: 2,
     name: "劫富濟貧",
-    desc: `付 ${ROBIN_HOOD.fee}，向首富徵收 ${ROBIN_HOOD.taxPct}% 平分給其他人（黑煙 +${ROBIN_HOOD.smoke}）`,
+    desc: `付 ${ROBIN_HOOD.fee}，拿首富 ${ROBIN_HOOD.taxPct}% 松果分給其他人（黑煙 +${ROBIN_HOOD.smoke}）`,
     needsTarget: false,
   },
 ];
@@ -138,7 +138,7 @@ export const SKILLS = [
 export const BILLS: { name: string; desc: string }[] = [
   {
     name: "重稅",
-    desc: `黑煙王（黑煙最高且只有一人）被徵收 ${HEAVY_TAX_PCT}% 松果，平分給其他人`,
+    desc: `黑煙王（黑煙最高且只有一人）的 ${HEAVY_TAX_PCT}% 松果分給其他人`,
   },
   {
     name: "全面碳稅",
@@ -146,11 +146,11 @@ export const BILLS: { name: string; desc: string }[] = [
   },
   {
     name: "強制徵收",
-    desc: `黑煙王價值最高的地改作環保用途：地主拿回目前價值、地變回空地，其他人各得 ${SEIZE_CARBON} 片碳權`,
+    desc: `黑煙王最值錢的地變回空地（地主拿回目前價值），其他人各得 ${SEIZE_CARBON} 片碳權`,
   },
   {
     name: "國家收購碳權",
-    desc: "議會用國家的錢收購兩個交易所各一半的碳權並銷毀，碳權變貴",
+    desc: "買走兩個交易所各一半的碳權並銷毀，碳權變貴",
   },
   { name: "普發松果", desc: `每人發 ${fmt(DIVIDEND)} 松果` },
   {
