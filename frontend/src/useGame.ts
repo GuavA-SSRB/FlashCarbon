@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import { addresses, carbon, core, dao, myAddress, publicClient } from "./chain";
-import { balanceNotes, touchesChips, ZERO, type Balances } from "./balanceLog";
+import { balanceMoves, touchesChips, ZERO, type Balances, type ChipNote } from "./balanceLog";
 import { BILLS, POOLS, SKILLS, SPECS, TILES } from "./board";
+import type { IconName } from "./icons";
 
 export const MAX_PLAYERS = 6; // 和合約的 MAX_PLAYERS 一致
 export const STATUS = ["None", "Lobby", "Playing", "Finished"] as const;
@@ -118,9 +119,18 @@ export function quoteSell(pool: PoolView, amount: bigint): bigint | undefined {
 export const maxIn = (cost: bigint) => cost + divUp(cost * SLIPPAGE_BPS, 10_000n);
 export const minOut = (gain: bigint) => gain - divUp(gain * SLIPPAGE_BPS, 10_000n);
 
+/// 遊戲紀錄用到的圖示名稱（對應 icons.tsx）
+export type LogIcon = IconName;
+
+/// 一行遊戲紀錄。actor 是做這件事的玩家（系統訊息沒有），tile 是牽涉到的格子（棋盤會閃一下）
 export interface LogLine {
   key: string;
+  icon: LogIcon;
   text: string;
+  chips?: ChipNote; // 這個事件讓誰的松果從多少變多少
+  actor?: string;
+  tile?: number;
+  turnEnd?: boolean; // 回合結束：紀錄裡當成分隔線
 }
 
 
@@ -227,15 +237,15 @@ async function chipsAt(roomId: bigint, players: readonly Address[], blockNumber:
   return new Map(players.map((a, i) => [a.toLowerCase(), rows[i].chips]));
 }
 
-/// 遊戲紀錄的餘額變化：有動到松果的區塊，讀前一個區塊和這個區塊的松果，交給 balanceNotes 對帳。
-/// 回傳 `${blockNumber}-${logIndex}` → 要接在描述後面的文字
+/// 遊戲紀錄的餘額變化：有動到松果的區塊，讀前一個區塊和這個區塊的松果，交給 balanceMoves 對帳。
+/// 回傳 `${blockNumber}-${logIndex}` → 這個事件的松果變化
 async function balanceNotesOf(
   roomId: bigint,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   logs: readonly { blockNumber: bigint | null; logIndex: number | null; eventName: string; args: any }[],
   g: GameView,
-): Promise<Map<string, string>> {
-  const result = new Map<string, string>();
+): Promise<Map<string, ChipNote>> {
+  const result = new Map<string, ChipNote>();
   const players = g.players.map((p) => p.address);
   const blocks = new Map<bigint, typeof logs[number][]>();
   for (const l of logs) {
@@ -248,9 +258,10 @@ async function balanceNotesOf(
   for (const [block, events] of blocks) {
     if (block === 0n || !events.some(touchesChips)) continue;
     const [before, after] = await Promise.all([chipsAt(roomId, players, block - 1n), chipsAt(roomId, players, block)]);
-    const notes = balanceNotes(events, before, after, players, (a) => playerName(g, a));
+    const notes = balanceMoves(events, before, after, players);
     events.forEach((e, i) => {
-      if (notes[i]) result.set(`${e.blockNumber}-${e.logIndex}`, notes[i]);
+      const n = notes[i];
+      if (n) result.set(`${e.blockNumber}-${e.logIndex}`, n);
     });
   }
   return result;
@@ -302,14 +313,14 @@ export function useGame(roomId: bigint | null) {
             roomId,
             all.filter((l) => l.blockNumber! >= cutoff),
             g,
-          ).catch(() => new Map<string, string>()); // 讀不到歷史餘額時照樣顯示紀錄，只是不標餘額
+          ).catch(() => new Map<string, ChipNote>()); // 讀不到歷史餘額時照樣顯示紀錄，只是不標餘額
           const lines = all
-            .map((l) => {
+            .map((l): LogLine | null => {
               const k = `${l.blockNumber}-${l.logIndex}`;
-              const text = describe(l.eventName, l.args, g);
-              return { key: k, text: text && text + (notes.get(k) ?? "") };
+              const entry = describe(l.eventName, l.args, g);
+              return entry && { ...entry, key: k, chips: notes.get(k) };
             })
-            .filter((l) => l.text)
+            .filter((l): l is LogLine => l !== null)
             .reverse(); // 新的在上面。不能放進 setLogs 裡：StrictMode 會執行兩次，又反轉回來
           if (lines.length && alive) setLogs((prev) => [...lines, ...prev].slice(0, LOG_LIMIT));
         }
@@ -342,88 +353,135 @@ export function playerName(g: GameView | null, a: string) {
   return p ? `${p.nickname}${me}` : short(a);
 }
 
+/// 一行遊戲紀錄的內容：文字裡不放 emoji，圖示另外用 icon 欄位畫，排版才會整齊
+type Entry = Omit<LogLine, "key" | "chips">;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function describe(name: string, args: any, g: GameView): string {
+function describe(name: string, args: any, g: GameView): Entry | null {
   const n = (a: string) => playerName(g, a);
   const tile = (t: number | bigint) => TILES[Number(t)]?.name ?? `#${t}`;
+  const by = (actor: string, icon: LogIcon, text: string, t?: number | bigint): Entry => ({
+    icon,
+    actor,
+    text,
+    tile: t === undefined ? undefined : Number(t),
+  });
+  const sys = (icon: LogIcon, text: string): Entry => ({ icon, text });
   switch (name) {
     case "PlayerJoined":
-      return `${n(args.player)} 加入房間`;
+      return by(args.player, "join", `${n(args.player)} 加入房間`);
     case "GameStarted":
-      return "🎲 遊戲開始！";
+      return sys("flag", "遊戲開始");
     case "DiceRolled":
-      return `${n(args.player)} 擲出 ${args.d1} + ${args.d2}，走到「${tile(args.newPosition)}」`;
+      return by(args.player, "dice", `${n(args.player)} 擲出 ${args.d1} + ${args.d2}，走到「${tile(args.newPosition)}」`, args.newPosition);
     case "PassedStart":
-      return `${n(args.player)} 經過起點，領 ${args.salary} 松果`;
+      return by(args.player, "start", `${n(args.player)} 經過起點，領 ${args.salary} 松果`, 0);
     case "TileBought":
-      return `${n(args.player)} 買下「${tile(args.tile)}」（${args.price}），特化為${SPECS[Number(args.spec)].icon}${SPECS[Number(args.spec)].name}`;
+      return by(
+        args.player,
+        "land",
+        `${n(args.player)} 買下「${tile(args.tile)}」（${args.price}），特化為${SPECS[Number(args.spec)].name}`,
+        args.tile,
+      );
     case "TileTakenOver":
-      return `🤝 ${n(args.buyer)} 用 ${args.price} 高價收購 ${n(args.seller)} 的「${tile(args.tile)}」${args.buyback ? "（原地主買回）" : ""}`;
+      return by(
+        args.buyer,
+        "takeover",
+        `${n(args.buyer)} 用 ${args.price} 高價收購 ${n(args.seller)} 的「${tile(args.tile)}」${args.buyback ? "（原地主買回）" : ""}`,
+        args.tile,
+      );
     case "TileUpgraded":
-      return `${n(args.player)} 把「${tile(args.tile)}」升到 ${args.level} 級`;
+      return by(args.player, "upgrade", `${n(args.player)} 把「${tile(args.tile)}」升到 ${args.level} 級`, args.tile);
     case "RentPaid":
       return args.to === ZERO
-        ? `${n(args.from)} 在碳稅局繳了 ${args.amount} 松果`
-        : `${n(args.from)} 付給 ${n(args.to)} 過路費 ${args.amount}`;
+        ? by(args.from, "carbonTax", `${n(args.from)} 在碳稅局繳了 ${args.amount} 松果`)
+        : by(args.from, "chips", `${n(args.from)} 付給 ${n(args.to)} 過路費 ${args.amount}`);
     case "CarbonProduced":
-      return `🍃 ${n(args.player)} 的生態保護區產出 ${args.amount} 片碳權`;
+      return by(args.player, "carbon", `${n(args.player)} 的生態保護區產出 ${args.amount} 片碳權`);
     case "CommerceIncome":
-      return `🏢 ${n(args.player)} 的商業保護區收入 ${args.amount} 松果`;
+      return by(args.player, "commerce", `${n(args.player)} 的商業保護區收入 ${args.amount} 松果`);
     case "LevyPaid":
-      return `🧾 ${n(args.player)} 繳了全面碳稅 ${args.amount} 松果`;
+      return by(args.player, "levy", `${n(args.player)} 繳了全面碳稅 ${args.amount} 松果`);
     case "SmokeAdded":
-      return `💨 ${n(args.player)} 黑煙 +${args.amount}（累計 ${args.total}）`;
+      return by(args.player, "smoke", `${n(args.player)} 黑煙 +${args.amount}（累計 ${args.total}）`);
     case "ChanceDrawn":
-      return `${n(args.player)} 抽到機會卡：${["綠色補助金 +800", "環境罰款 -500", "工廠外洩 黑煙 +15"][Number(args.card)]}`;
+      return by(
+        args.player,
+        "chance",
+        `${n(args.player)} 抽到機會卡：${["綠色補助金 +800", "環境罰款 -500", "工廠外洩 黑煙 +15"][Number(args.card)]}`,
+      );
     case "FlashCombo":
-      return `⚡ ${n(args.player)} 閃電貸借 ${args.borrowed}、發動 ${args.actions} 個技能，還清本息（利息 ${args.interest}）`;
+      return by(args.player, "bolt", `${n(args.player)} 閃電貸借 ${args.borrowed}、發動 ${args.actions} 個技能，還清本息（利息 ${args.interest}）`);
     case "CarbonFlash":
-      return `💧 ${n(args.player)} 碳權閃電貸借 ${args.borrow}、跨池買賣 ${args.actions} 步，還清本息（手續費 ${args.fee} 回到池子）`;
+      return by(
+        args.player,
+        "drop",
+        `${n(args.player)} 碳權閃電貸借 ${args.borrow}、跨池買賣 ${args.actions} 步，還清本息（手續費 ${args.fee} 回到池子）`,
+      );
     case "CarbonInjected":
-      return `🌧️ ${POOLS[Number(args.pool)].name}湧入 ${args.amount} 片碳權，價格下跌`;
+      return sys("carbon", `${POOLS[Number(args.pool)].name}湧入 ${args.amount} 片碳權，價格下跌`);
     case "SkillUsed":
-      return `🪄 ${n(args.player)} 發動「${SKILLS[Number(args.skill)].name}」${Number(args.skill) === 2 ? "" : `→「${tile(args.target)}」`}`;
+      return Number(args.skill) === 2
+        ? by(args.player, "skill", `${n(args.player)} 發動「${SKILLS[2].name}」`)
+        : by(args.player, "skill", `${n(args.player)} 發動「${SKILLS[Number(args.skill)].name}」→「${tile(args.target)}」`, args.target);
     case "CarbonTraded":
-      return `${n(args.player)} 在${POOLS[Number(args.pool)].name}${args.isBuy ? "買入" : "賣出"} ${args.amount} 片碳權（${args.chips} 松果）`;
+      return by(
+        args.player,
+        "swap",
+        `${n(args.player)} 在${POOLS[Number(args.pool)].name}${args.isBuy ? "買入" : "賣出"} ${args.amount} 片碳權（${args.chips} 松果）`,
+      );
     case "CarbonRetired":
-      return `🌱 ${n(args.player)} 永久銷毀 ${args.amount} 片碳權（淨零進度 +${args.counted}）`;
+      return by(args.player, "retired", `${n(args.player)} 永久銷毀 ${args.amount} 片碳權（淨零進度 +${args.counted}）`);
     case "PlayerAway":
-      return `📴 ${n(args.player)} 離線，之後由 BOT 代打`;
+      return by(args.player, "away", `${n(args.player)} 離線，之後由 BOT 代打`);
     case "BotTurn":
-      return `🤖 BOT 替 ${n(args.player)} 走這回合`;
+      return by(args.player, "bot", `BOT 替 ${n(args.player)} 走這回合`);
     case "PlayerBack":
-      return `👋 ${n(args.player)} 回來了`;
+      return by(args.player, "back", `${n(args.player)} 回來了`);
     case "TurnEnded":
-      return args.skipped ? `⏰ ${n(args.player)} 超時，被跳過` : `${n(args.player)} 結束回合`;
+      // 超時被跳過是值得注意的事，當一般的一行；正常結束回合才當分隔線
+      return args.skipped
+        ? by(args.player, "timer", `${n(args.player)} 超時，被跳過`)
+        : { ...by(args.player, "done", `${n(args.player)} 結束回合`), turnEnd: true };
     case "Proposed":
-      return `🏛️ 議會提出第 ${args.round} 回合的法案「${BILLS[Number(args.bill)].name}」，開放投票`;
+      return sys("council", `議會提出第 ${args.round} 回合的法案「${BILLS[Number(args.bill)].name}」，開放投票`);
     case "Executed":
-      return args.passed
-        ? `🏛️ 法案「${BILLS[Number(args.bill)].name}」通過，立即生效`
-        : `🏛️ 法案「${BILLS[Number(args.bill)].name}」沒有通過`;
+      return sys(
+        "council",
+        args.passed ? `法案「${BILLS[Number(args.bill)].name}」通過，立即生效` : `法案「${BILLS[Number(args.bill)].name}」沒有通過`,
+      );
     case "BillPaid": {
       const to = (args.to as string[]).map(n).join("、");
-      return args.from === ZERO
-        ? `🏛️ 國庫發給 ${to} 各 ${args.each} 松果`
-        : `🏛️ ${n(args.from)} 繳 ${args.each * BigInt(args.to.length)} 松果，${to} 各分 ${args.each}`;
+      return sys(
+        "council",
+        args.from === ZERO
+          ? `國庫發給 ${to} 各 ${args.each} 松果`
+          : `${n(args.from)} 繳 ${args.each * BigInt(args.to.length)} 松果，${to} 各分 ${args.each}`,
+      );
     }
     case "BillCarbon": {
       const to = (args.to as string[]).map(n).join("、");
-      return args.from === ZERO
-        ? `🏛️ 議會發給 ${to} 各 ${args.each} 片碳權`
-        : `🏛️ ${n(args.from)} 分給 ${to} 各 ${args.each} 片碳權`;
+      return sys(
+        "council",
+        args.from === ZERO ? `議會發給 ${to} 各 ${args.each} 片碳權` : `${n(args.from)} 分給 ${to} 各 ${args.each} 片碳權`,
+      );
     }
     case "TileSeized":
-      return `🏛️ 議會強制徵收 ${n(args.owner)} 的「${tile(args.tile)}」作環保用途，補償 ${args.value} 松果，地變回空地`;
+      return {
+        ...sys("council", `議會強制徵收 ${n(args.owner)} 的「${tile(args.tile)}」作環保用途，補償 ${args.value} 松果，地變回空地`),
+        tile: Number(args.tile),
+      };
     case "PoolsBought":
-      return `🏛️ 議會收購並銷毀森林交易所 ${args.forest} 片、城市交易所 ${args.city} 片碳權`;
+      return sys("council", `議會收購並銷毀森林交易所 ${args.forest} 片、城市交易所 ${args.city} 片碳權`);
     case "Paused":
-      return "⏸ 房主暫停了遊戲";
+      return sys("pause", "房主暫停了遊戲");
     case "Resumed":
-      return `▶ 房主繼續遊戲（暫停了 ${args.pausedFor} 秒，回合剩餘時間接著算）`;
+      return sys("play", `房主繼續遊戲（暫停了 ${args.pausedFor} 秒，回合剩餘時間接著算）`);
     case "GameFinished":
-      return Number(args.winType) === WIN_ABORTED ? "🏁 遊戲提前結束，不判勝負" : `🏆 ${n(args.winner)} 獲勝！`;
+      return Number(args.winType) === WIN_ABORTED
+        ? sys("stop", "遊戲提前結束，不判勝負")
+        : by(args.winner, "trophy", `${n(args.winner)} 獲勝！`);
     default:
-      return "";
+      return null;
   }
 }

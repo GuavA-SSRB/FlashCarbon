@@ -49,6 +49,10 @@ export interface FlashPreview {
   board: { owners: string[]; levels: number[]; prices: number[]; firstOwners: string[]; buybacks: number[] }; // 技能做完之後的棋盤（用來決定下一個技能能選哪些地）
 }
 
+/// 這次組合技最多能放幾個技能：集齊同色系（微電網共鳴）多 1 格
+export const maxSkillSlots = (game: GameView, me: string) =>
+  hasFullGroup([...game.owners] as string[], me) ? SKILL_SLOTS + 1 : SKILL_SLOTS; // 和下面 previewFlashCombo 開頭的檢查一致
+
 /// 模擬 flashCombo(borrow, slots)。只讀 game，不會改到它。
 export function previewFlashCombo(game: GameView, me: string, borrow: bigint, slots: SkillSlot[]): FlashPreview {
   const owners = [...game.owners] as string[];

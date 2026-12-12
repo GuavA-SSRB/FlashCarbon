@@ -80,15 +80,15 @@ export const TILES: TileMeta[] = (() => {
 
 /// 交易所：和 MonopolyCore 的 FOREST / CITY、poolOfTile 一致（棋盤第 0～11 格森林、12～23 格城市）
 export const POOLS = [
-  { id: 0, name: "森林交易所", icon: "🌲" },
-  { id: 1, name: "城市交易所", icon: "🏙️" },
+  { id: 0, name: "森林交易所" },
+  { id: 1, name: "城市交易所" },
 ];
 export const poolOfTile = (tile: number) => (tile < 12 ? 0 : 1);
 
 /// 保護區特化：和 MonopolyCore.Spec、ECO_YIELD、COMMERCE_YIELD_PCT 一致
 export const SPECS = [
-  { id: 0, name: "生態", icon: "🌿", desc: "每次擲骰前產出「等級 × 2」片碳權" },
-  { id: 1, name: "商業", icon: "🏢", desc: "每次擲骰前收入「基礎價 35% × 等級」松果" },
+  { id: 0, name: "生態", desc: "每次擲骰前產出「等級 × 2」片碳權" },
+  { id: 1, name: "商業", desc: "每次擲骰前收入「基礎價 35% × 等級」松果" },
 ];
 export const ECO_YIELD = 2;
 export const COMMERCE_YIELD_PCT = 35;
