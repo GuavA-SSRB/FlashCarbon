@@ -99,16 +99,28 @@ function deltas(e: ChainEvent, running: Balances, players: readonly string[]): [
   }
 }
 
-/// 回傳和 events 等長的陣列：每個事件要接在描述後面的餘額說明（沒有就是空字串）。
+/// 一個人的松果變化
+export interface ChipMove {
+  who: string; // 小寫地址
+  from: bigint;
+  to: bigint;
+}
+
+/// 一個事件的松果變化。summary 表示逐筆算不準，這是整個區塊的總變化（掛在區塊最後一個動到松果的事件上）
+export interface ChipNote {
+  moves: ChipMove[];
+  summary: boolean;
+}
+
+/// 回傳和 events 等長的陣列：每個事件的松果變化（沒有就是 null）。
 /// events 必須是同一個區塊、照 logIndex 排好的事件；before / after 是區塊前後的松果。
-export function balanceNotes(
+export function balanceMoves(
   events: readonly ChainEvent[],
   before: Balances,
   after: Balances,
   players: readonly string[],
-  name: (address: string) => string,
-): string[] {
-  const notes = events.map(() => "");
+): (ChipNote | null)[] {
+  const notes: (ChipNote | null)[] = events.map(() => null);
   if (!events.some(touchesChips)) return notes;
 
   const running: Balances = new Map(before);
@@ -126,29 +138,42 @@ export function balanceNotes(
       running.set(who, to);
       return { who, from, to };
     });
-    notes[i] = format(moves, name);
+    if (moves.length) notes[i] = { moves, summary: false };
   });
 
   // 和實際餘額對不上（或中途有算不出來的事件）：改成在最後一個有說明的事件後面列出整體變化
   const consistent = exact && players.every((p) => (running.get(key(p)) ?? 0n) === (after.get(key(p)) ?? 0n));
   if (consistent) return notes;
 
-  const summary = players
+  const moves = players
     .map(key)
     .filter((p) => (before.get(p) ?? 0n) !== (after.get(p) ?? 0n))
-    .map((p) => `${name(p)} ${before.get(p) ?? 0n} → ${after.get(p) ?? 0n}`);
-  const fallback = events.map(() => "");
+    .map((p) => ({ who: p, from: before.get(p) ?? 0n, to: after.get(p) ?? 0n }));
+  const fallback: (ChipNote | null)[] = events.map(() => null);
   let last = -1;
   events.forEach((e, i) => {
     if (touchesChips(e)) last = i;
   });
-  if (summary.length && last >= 0) fallback[last] = `（松果：${summary.join("、")}）`;
+  if (moves.length && last >= 0) fallback[last] = { moves, summary: true };
   return fallback;
+}
+
+/// balanceMoves 的文字版：每個事件要接在描述後面的餘額說明（沒有就是空字串）
+export function balanceNotes(
+  events: readonly ChainEvent[],
+  before: Balances,
+  after: Balances,
+  players: readonly string[],
+  name: (address: string) => string,
+): string[] {
+  return balanceMoves(events, before, after, players).map((n) =>
+    !n ? "" : n.summary ? `（松果：${n.moves.map((m) => `${name(m.who)} ${m.from} → ${m.to}`).join("、")}）` : format(n.moves, name),
+  );
 }
 
 /// 第一個人（付錢、收錢的本人）不寫名字：（松果 1000 → 400）；
 /// 其他受影響的人接在後面：（松果 1000 → 400；B 2000 → 2600）
-function format(moves: { who: string; from: bigint; to: bigint }[], name: (a: string) => string): string {
+function format(moves: ChipMove[], name: (a: string) => string): string {
   if (!moves.length) return "";
   const [first, ...rest] = moves;
   const others = rest.filter((m) => m.from !== m.to).map((m) => `${name(m.who)} ${m.from} → ${m.to}`);

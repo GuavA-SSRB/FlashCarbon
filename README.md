@@ -156,7 +156,15 @@ FlashCarbon/
 │   └── script/Deploy.s.sol    部署腳本
 ├── frontend/                  Vite + React 前端
 │   └── src/
-│       ├── App.tsx            大廳、棋盤、操作面板、議會、賽後報告卡
+│       ├── App.tsx            大廳、等待室、送交易的排隊與離線回報、牌桌版面
+│       ├── GameBoard.tsx      棋盤 24 格、中央骰盤、交易所行情、事件字幕、點格子選技能目標、閃電貸回滾重播
+│       ├── Players.tsx        玩家列表（資本家與淨零兩條勝利進度）
+│       ├── Actions.tsx        操作分頁：回合、交易所（含碳權閃電貸）、技能閃電貸、議會
+│       ├── Report.tsx         遊戲結束的資產總覽與賽後報告卡
+│       ├── Log.tsx            遊戲紀錄時間軸（圖示和文字分開，文字裡不放 emoji）
+│       ├── icons.tsx          介面用的 SVG 圖示
+│       ├── motion.ts          骰子滾動、棋子逐格走的動畫
+│       ├── ui.ts              各畫面共用的小工具（剩餘秒數、交易所現價等）
 │       ├── useGame.ts         每秒輪詢鏈上狀態 + 事件轉成遊戲紀錄 + AMM 報價（與合約算法一致）
 │       ├── chain.ts           viem 連線、綽號密碼推導錢包、錯誤訊息翻譯
 │       ├── board.ts           棋盤 24 格、交易所分區、特化定義（與合約 tileInfo、poolOfTile 一致）
@@ -165,7 +173,7 @@ FlashCarbon/
 │       ├── flashPreview.test.ts  預覽的 Vitest 測試（對照合約同名測試），`npm --prefix frontend test`
 │       ├── balanceLog.ts      遊戲紀錄的松果變化（照事件金額加減，再和鏈上前後餘額對帳）
 │       ├── balanceLog.test.ts 松果變化的 Vitest 測試
-│       ├── RulesModal.tsx     「📖 規則」按鈕與說明視窗
+│       ├── RulesModal.tsx     「規則」按鈕與說明視窗
 │       └── contracts/         部署後自動產生的地址與 ABI
 ├── scripts/                   一鍵啟動（start.mjs）、公開分享（share.mjs）、兩者共用的 devenv.mjs、閒置房間自動結束（keeper.mjs）、ABI 同步、Foundry 指令包裝
 └── AGENTS.md                  給 AI coding agent 的專案規則（CLAUDE.md 會引用它）

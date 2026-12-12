@@ -162,7 +162,7 @@ const ERROR_TEXT: Record<string, (a: string[]) => string> = {
   TurnExpired: () => "回合已滿 2 分鐘，正在等待結算",
   TooManyActions: (a) => `最多只能放 ${a[0]} 個技能（集齊同色系可解鎖第 3 格）`,
   BorrowTooLarge: () => "借款超過上限（技能組合技 30,000；碳權閃電貸不能超過池子的松果存量）",
-  RepayFailed: (a) => `⚡ 閃電貸還款失敗！需還 ${a[0]}，只有 ${a[1]} → 整筆交易回滾，剛剛的操作全部作廢`,
+  RepayFailed: (a) => `閃電貸還款失敗！需還 ${a[0]}，只有 ${a[1]} → 整筆交易回滾，剛剛的操作全部作廢`,
   BadTarget: () => "目標不合法（吸血鬼要選別人的地；Rug Pull 要選自己 2 級以上的地；不能對自己劫富）",
   InsufficientCarbon: () => "你的碳權數量不足",
   PoolDepleted: () => "交易所至少要留 1 片碳權，買不了這麼多",
