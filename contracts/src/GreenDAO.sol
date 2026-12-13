@@ -56,6 +56,7 @@ contract GreenDAO {
     error VotingClosed();
     error AlreadyVoted();
     error BadProposal();
+    error VotingPaused();
 
     constructor(MonopolyCore core_) {
         core = core_;
@@ -81,6 +82,8 @@ contract GreenDAO {
         if (p.executed) revert VotingClosed();
         if (core.currentRound(p.roomId) != p.round) revert VotingClosed();
         if (core.roomStatus(p.roomId) != MonopolyCore.Status.Playing) revert VotingClosed();
+        (bool paused,) = core.pauseState(p.roomId);
+        if (paused) revert VotingPaused(); // 暫停中不能投票，否則過半會立即生效
         if (hasVoted[id][msg.sender]) revert AlreadyVoted();
         uint256 w = votingPower(p.roomId, msg.sender);
         if (w == 0) revert NotPlayer();

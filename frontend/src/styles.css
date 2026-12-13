@@ -246,6 +246,7 @@ button.ticker:active:not(:disabled) { transform: none; box-shadow: 0 0 0 2px var
 .turn-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-token { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--pc); color: #fff; font-family: inherit; font-size: 14px; font-weight: 700; }
 .dice { display: flex; gap: 12px; }
+.dice.prev:not(:has(.rolling)) { opacity: 0.45; } /* 上一位玩家的點數，目前玩家還沒擲 */
 .die {
   width: 54px; height: 54px; padding: 9px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); place-items: center;
   background: #fff; border-radius: 12px;

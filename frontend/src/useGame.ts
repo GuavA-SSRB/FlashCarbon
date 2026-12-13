@@ -84,8 +84,8 @@ export interface GameView {
   levels: number[];
   specs: number[]; // 0 生態、1 商業
   prices: number[]; // 鏈上存的目前地價，無主地是 0（顯示時用 board.ts 的 landPrice 換成基礎價）
-  firstOwners: Address[]; // 原地主
-  buybacks: number[]; // 原地主買回的次數（高價收購或吸血鬼搶回都算）
+  firstOwners: Address[]; // 地主；搶地戰中是被收購前、可以買回的人
+  buybacks: number[]; // 搶地戰中地主這回合買回的次數，回合結束歸零
   pools: [PoolView, PoolView]; // 森林、城市兩個碳權池
   current?: ProposalView; // 這一輪的法案（第 1 輪沒有）
 }
@@ -132,6 +132,7 @@ export interface LogLine {
   actor?: string;
   tile?: number;
   turnEnd?: boolean; // 回合結束：紀錄裡當成分隔線
+  dice?: [number, number]; // 擲骰事件的點數，骰子盤用它播動畫
 }
 
 
@@ -374,7 +375,10 @@ function describe(name: string, args: any, g: GameView): Entry | null {
     case "GameStarted":
       return sys("flag", `遊戲開始，後手補償：第 2 位起每晚一位多拿 ${LATE_SEAT_CARBON} 片碳權`);
     case "DiceRolled":
-      return by(args.player, "dice", `${n(args.player)} 擲出 ${args.d1} + ${args.d2}，走到「${tile(args.newPosition)}」`, args.newPosition);
+      return {
+        ...by(args.player, "dice", `${n(args.player)} 擲出 ${args.d1} + ${args.d2}，走到「${tile(args.newPosition)}」`, args.newPosition),
+        dice: [Number(args.d1), Number(args.d2)],
+      };
     case "PassedStart":
       return by(args.player, "start", `${n(args.player)} 經過起點，領 ${args.salary} 松果`, 0);
     case "TileBought":
@@ -388,7 +392,7 @@ function describe(name: string, args: any, g: GameView): Entry | null {
       return by(
         args.buyer,
         "takeover",
-        `${n(args.buyer)} 用 ${args.price} 高價收購 ${n(args.seller)} 的「${tile(args.tile)}」${args.buyback ? "（原地主買回）" : ""}`,
+        `${n(args.buyer)} 用 ${args.price} 高價收購 ${n(args.seller)} 的「${tile(args.tile)}」${args.buyback ? "（搶地戰買回）" : ""}`,
         args.tile,
       );
     case "TileUpgraded":

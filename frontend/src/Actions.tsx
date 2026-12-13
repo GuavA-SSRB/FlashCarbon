@@ -71,16 +71,23 @@ export function Actions(props: Props) {
   const locked = me.smoke > SMOKE_LOCK;
   const badges: Partial<Record<Tab, boolean>> = {
     turn: canAct && !game.rolled,
-    council: !!game.current && !game.current.executed && !game.current.iVoted,
+    council: !!game.current && !game.current.executed && !game.current.iVoted && !game.paused, // 暫停中不能投票，不提示
   };
   const panel = { ...props, me, canAct, locked };
+  // 搶地戰：目前玩家剛收購了我的地（他所在那格、地主欄還是我），這回合內可以買回
+  const holder = game.players[game.currentIdx];
+  const warTile = holder?.position ?? 0;
+  const war = !myTurn && !!holder && game.owners[warTile] === holder.address && game.firstOwners[warTile] === me.address;
+  const buybacksLeft = MAX_BUYBACKS - game.buybacks[warTile];
+  const buybackPrice = takeoverPrice(landPrice(TILES[warTile], game.prices[warTile]), game.levels[warTile]);
+  const cantAfford = me.chips < BigInt(buybackPrice);
 
   return (
     <div className="card actions">
       <div className="act-head">
         <h3>{myTurn ? "輪到你了" : "等其他玩家行動"}</h3>
         {game.host === myAddress() && (
-          <div className="host-tools" title="房主專用：暫停時回合計時停住，大家都不能行動（議會投票除外）；結束遊戲不判勝負">
+          <div className="host-tools" title="房主專用：暫停時回合計時停住，大家都不能行動（包括議會投票）；結束遊戲不判勝負">
             {game.paused ? (
               <button className="secondary small-btn" onClick={() => act("繼續遊戲", call("resumeGame", [roomId]))} disabled={busy}>
                 <Icon name="play" size={14} /> 繼續
@@ -115,7 +122,29 @@ export function Actions(props: Props) {
       {canAct && !me.away && !game.acted && left <= IDLE_WARNING && (
         <div className="toast bad">再 {left} 秒沒有操作，就會被標為離線並跳過。</div>
       )}
-      {game.paused && <div className="toast bad">遊戲暫停中，等房主按「繼續」。議會仍可投票。</div>}
+      {game.paused && <div className="toast bad">遊戲暫停中，等房主按「繼續」。</div>}
+      {/* 買回滿 MAX_BUYBACKS 次時地已經在自己手上，war 會是 false，所以這裡一定還有買回次數 */}
+      {war && (
+        <div className="toast bad">
+          {playerName(game, holder.address)} 收購了你的「{TILES[warTile].name}」！要用 ${buybackPrice.toLocaleString("en-US")}{" "}
+          買回嗎？（這回合還能買回 {buybacksLeft} 次，剩 {left} 秒；你表態前對方不能結束回合）
+          {cantAfford && <span>你的松果不夠，只能放棄。</span>}
+          {locked && <span>你被碳債鎖住，只能放棄。</span>}
+          <button
+            disabled={busy || game.paused || left <= 0 || locked || cantAfford}
+            onClick={() => act("買回", call("buybackTile", [roomId, true]))}
+          >
+            買回
+          </button>
+          <button
+            className="secondary"
+            disabled={busy || game.paused || left <= 0}
+            onClick={() => act("放棄買回", call("buybackTile", [roomId, false]))}
+          >
+            放棄
+          </button>
+        </div>
+      )}
       {locked && (
         <div className="toast bad">
           黑煙超過 {SMOKE_LOCK.toString()}，被鎖住了：先到「交易所」買碳權銷毀，或結束回合。
@@ -138,7 +167,7 @@ export function Actions(props: Props) {
         ))}
       </div>
 
-      {/* 暫停中整區按鈕 disable；議會投票不受影響，放在外面 */}
+      {/* 暫停中整區按鈕 disable（議會投票也是，否則過半會在暫停中立即生效） */}
       <fieldset className="plain" disabled={game.paused}>
         <div hidden={tab !== "turn"}>
           <TurnPanel {...panel} />
@@ -150,10 +179,10 @@ export function Actions(props: Props) {
         <div hidden={tab !== "flash"}>
           <FlashComboPanel {...panel} active={tab === "flash"} />
         </div>
+        <div hidden={tab !== "council"}>
+          <Council {...props} me={me} />
+        </div>
       </fieldset>
-      <div hidden={tab !== "council"}>
-        <Council {...props} me={me} />
-      </div>
     </div>
   );
 }
@@ -170,7 +199,7 @@ function TurnPanel({ game, roomId, busy, act, me, canAct, locked }: PanelProps) 
   const level = game.levels[pos];
   // 空地直接用基礎價買下
   const canBuy = canAct && game.rolled && here.kind === "property" && level === 0;
-  // 別人的地：付完過路費後可以用目前價值（含升級）× 120% 收購；原地主買回滿 2 次就不能再收購
+  // 別人的地：付完過路費後可以用目前價值（含升級）× 120% 收購；搶地戰中地主買回滿 2 次就鎖定到回合結束
   const othersLand = here.kind === "property" && level > 0 && hereOwner !== myAddress();
   const buybackFull = game.buybacks[pos] >= MAX_BUYBACKS;
   const canTakeover = canAct && game.rolled && othersLand && !buybackFull && !locked;
@@ -179,6 +208,12 @@ function TurnPanel({ game, roomId, busy, act, me, canAct, locked }: PanelProps) 
   const mine = here.kind === "property" && hereOwner === myAddress() && level > 0;
   const canUpgrade = canAct && game.rolled && !upgradedThisTurn && mine && level < 3;
   const rolledNow = canAct && game.rolled;
+  // 搶地戰：剛收購的地，地主還沒表態（買回或放棄）就不能結束回合；地主離線不用等（和合約 endTurn 一致）
+  const waitOwner = game.firstOwners[pos];
+  const awaiting =
+    hereOwner === myAddress() &&
+    waitOwner !== myAddress() &&
+    !game.players.find((p) => p.address === waitOwner)?.away;
 
   const status =
     here.kind !== "property"
@@ -214,11 +249,14 @@ function TurnPanel({ game, roomId, busy, act, me, canAct, locked }: PanelProps) 
             <button
               disabled={busy || !canTakeover}
               title="付目前價值（地價加升級）120% 給地主，地主不能拒絕，不排黑煙；等級與特化維持原本的，地價漲 120%"
-              onClick={() => act("高價收購", call("takeoverTile", [roomId]))}
+              onClick={() => {
+                setUpgradeSentTurn(turnKey); // 收購到的地這回合不能升級（和合約一致）
+                act("高價收購", call("takeoverTile", [roomId]));
+              }}
             >
               {buybackFull
-                ? "原地主已買回 2 次，不能再收購"
-                : `高價收購 $${takeoverPrice(herePrice, level).toLocaleString("en-US")}${game.firstOwners[pos] === myAddress() ? "（買回）" : ""}`}
+                ? `地主這回合已買回 ${MAX_BUYBACKS} 次，鎖定到回合結束`
+                : `高價收購 $${takeoverPrice(herePrice, level).toLocaleString("en-US")}`}
             </button>
           ) : (
             <>
@@ -239,7 +277,13 @@ function TurnPanel({ game, roomId, busy, act, me, canAct, locked }: PanelProps) 
                   ))}
                 </div>
               )}
-              <button disabled={busy || !canBuy} onClick={() => act("買地", call("buyTile", [roomId, spec]))}>
+              <button
+                disabled={busy || !canBuy}
+                onClick={() => {
+                  setUpgradeSentTurn(turnKey); // 買地就是蓋到 1 級，算這回合的升級（和合約一致）
+                  act("買地", call("buyTile", [roomId, spec]));
+                }}
+              >
                 買下{here.kind === "property" ? `「${here.name}」$${here.price.toLocaleString("en-US")}` : "（這格不能買）"}
               </button>
             </>
@@ -265,9 +309,17 @@ function TurnPanel({ game, roomId, busy, act, me, canAct, locked }: PanelProps) 
         </li>
 
         <li>
-          <button disabled={busy || !canAct || (!game.rolled && !locked)} onClick={() => act("結束回合", call("endTurn", [roomId]))}>
+          <button
+            disabled={busy || !canAct || (!game.rolled && !locked) || awaiting}
+            onClick={() => act("結束回合", call("endTurn", [roomId]))}
+          >
             結束回合
           </button>
+          {awaiting && (
+            <span className="muted small">
+              等 {playerName(game, waitOwner)} 決定要不要買回（他一直不決定的話，剩 {secondsLeft(game)} 秒後回合會自動結束，地歸你）
+            </span>
+          )}
         </li>
       </ol>
       {here.kind === "property" && level === 0 && <p className="muted small">{SPECS[spec].desc}</p>}
@@ -386,7 +438,7 @@ function FlashComboPanel({ game, roomId, busy, act, me, canAct, locked, stage, a
           const others = TILES.filter((t) => t.kind === "property" && !valid.includes(t.id));
           const label = (id: number) =>
             `#${id} ${TILES[id].name}${game.levels[id] ? `（${playerName(game, game.owners[id])} Lv${game.levels[id]}）` : "（空地）"}` +
-            (s.skill === 0 && game.buybacks[id] >= MAX_BUYBACKS ? "（買回已滿）" : "");
+            (s.skill === 0 && game.buybacks[id] > 0 ? "（搶地戰中）" : "");
           const pickSkill = (skill: number) => {
             const v = validTargets(game, me.address, borrowN, slots, i, skill);
             setSlots(slots.map((x, j) => (j === i ? { skill, target: v[0] ?? x.target } : x)));
@@ -455,7 +507,7 @@ function FlashComboPanel({ game, roomId, busy, act, me, canAct, locked, stage, a
               <div className="muted small">
                 {SKILLS[s.skill].needsTarget && valid.length === 0
                   ? s.skill === 0
-                    ? "場上沒有別人的地可以搶（買回滿 2 次的地已鎖定）"
+                    ? "場上沒有別人的地可以搶（搶地戰中、地主已買回的地不能搶）"
                     : `你沒有 ${RUG_PULL.minLevel} 級以上的地可以拆`
                   : SKILLS[s.skill].desc}
               </div>
@@ -755,6 +807,8 @@ function Council({ game, busy, act, me }: Props & { me: PlayerView }) {
             <span className={`pill ${bill.passed ? "pass" : "fail"}`}>{bill.passed ? "已通過並生效" : "沒有通過"}</span>
           ) : bill.iVoted ? (
             <span className="muted">你已投票</span>
+          ) : game.paused ? (
+            <span className="muted">暫停中，等房主按繼續再投票</span>
           ) : (
             <span className="row">
               <button disabled={busy} onClick={() => act("投贊成", vote(true))}>

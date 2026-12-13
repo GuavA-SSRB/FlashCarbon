@@ -99,9 +99,9 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
         error = `${no}：要選別人的地`;
         break;
       }
-      // 和合約一致：原地主買回滿 MAX_BUYBACKS 次的地已鎖定，吸血鬼也不能搶
-      if (buybacks[t] >= MAX_BUYBACKS) {
-        error = `${no}：#${t} 原地主已經買回 ${MAX_BUYBACKS} 次，這塊地鎖定了`;
+      // 和合約一致：搶地戰中、地主已經買回的地，吸血鬼不能插手
+      if (buybacks[t] > 0) {
+        error = `${no}：#${t} 正在搶地戰，地主已經買回，吸血鬼不能搶`;
         break;
       }
       // 和合約 _changeHands 一致：付目前價值（地價加升級）的 120%，地價本身漲 120%
@@ -112,8 +112,8 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       }
       addChips(me, -cost);
       addChips(victim, cost);
-      if (same(firstOwners[t], me)) buybacks[t] += 1; // 原地主用吸血鬼搶回也算 1 次買回
       owners[t] = me;
+      firstOwners[t] = me; // 吸血鬼不開搶地戰，搶到就是新地主
       prices[t] = raisedLandPrice(prices[t]);
       if (levels[t] < MAX_LEVEL) levels[t] += 1;
       skillSmoke = VAMPIRE.smoke;
@@ -121,6 +121,11 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
     } else if (s.skill === 1) {
       if (t >= TILES.length || !same(owners[t], me)) {
         error = `${no}：#${t} 不是你的地`;
+        break;
+      }
+      // 和合約一致：搶地戰中（地主還沒表態）不能拆，否則原地主就沒機會買回
+      if (!same(firstOwners[t], me)) {
+        error = `${no}：#${t} 正在搶地戰，等原地主表態後才能拆`;
         break;
       }
       if (levels[t] < RUG_PULL.minLevel) {
@@ -193,15 +198,15 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
 }
 
 /// 第 slotIndex 個技能槽能合法選的地：照前面技能做完之後的棋盤判斷
-/// （例如先吸血鬼搶到地升到 2 級，下一個技能就能對同一塊地 Rug Pull；吸血鬼不能選買回已滿、鎖定的地）
+/// （例如先吸血鬼搶到地升到 2 級，下一個技能就能對同一塊地 Rug Pull；吸血鬼不能選搶地戰中、地主已買回的地）
 export function validTargets(game: GameView, me: string, borrow: bigint, slots: SkillSlot[], slotIndex: number, skill: number) {
-  const { owners, levels, buybacks } = previewFlashCombo(game, me, borrow, slots.slice(0, slotIndex)).board;
+  const { owners, levels, firstOwners, buybacks } = previewFlashCombo(game, me, borrow, slots.slice(0, slotIndex)).board;
   return TILES.filter((t) => t.kind === "property")
     .filter((t) =>
       skill === 0
-        ? !same(owners[t.id], ZERO) && !same(owners[t.id], me) && buybacks[t.id] < MAX_BUYBACKS
+        ? !same(owners[t.id], ZERO) && !same(owners[t.id], me) && buybacks[t.id] === 0
         : skill === 1
-          ? same(owners[t.id], me) && levels[t.id] >= RUG_PULL.minLevel
+          ? same(owners[t.id], me) && same(firstOwners[t.id], me) && levels[t.id] >= RUG_PULL.minLevel
           : true,
     )
     .map((t) => t.id);

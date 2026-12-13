@@ -189,7 +189,7 @@ function RulesContent({ onClose }: { onClose: () => void }) {
               <br />
               <Icon name="commerce" size={14} /> 商業：每次產 基礎價 {COMMERCE_YIELD_PCT}% × 等級 松果
             </li>
-            <li>過路費 = 地價 ÷ 5 × 等級；升級花目前價值一半，最高 {MAX_LEVEL} 級。</li>
+            <li>過路費 = 地價 ÷ 5 × 等級；升級花目前價值一半，最高 {MAX_LEVEL} 級；買地算蓋到 1 級，當回合不能再升。</li>
             <li>同色 3 塊、同特化 → 產出 × {GROUP_BONUS}。</li>
           </ul>
         </Section>
@@ -212,9 +212,10 @@ function RulesContent({ onClose }: { onClose: () => void }) {
         <Section id="takeover">
           <ul>
             <li>付完過路費，可用目前價值 {n(TAKEOVER_PCT)}% 買下別人的地；地主不能拒絕，不排黑煙。</li>
-            <li>只能在自己的回合、停在那塊地上時。</li>
+            <li>只能在自己的回合、停在那塊地上時；收購到的地這回合不能升級。</li>
             <li>每換一次主人，地價漲 {n(TAKEOVER_PCT - 100n)}%。</li>
-            <li>原地主搶回滿 {MAX_BUYBACKS} 次，這塊地鎖定。</li>
+            <li>搶地戰：地被收購時，地主要表態（買回或放棄），表態前對方不能結束回合；買回最多 {MAX_BUYBACKS} 次，之後鎖定到回合結束。</li>
+            <li>回合結束時拿著地的人就是地主。</li>
           </ul>
         </Section>
 

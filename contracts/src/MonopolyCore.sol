@@ -73,7 +73,7 @@ contract MonopolyCore {
 
     // 易手（高價收購、吸血鬼奪地）：付目前價值（含升級）的 120% 給地主，地價本身也漲 120%
     uint256 internal constant TAKEOVER_PCT = 120;
-    uint8 internal constant MAX_BUYBACKS = 2; // 原地主買回（高價收購或吸血鬼搶回都算）滿 2 次後，這塊地鎖定，誰都不能再搶
+    uint8 internal constant MAX_BUYBACKS = 2; // 搶地戰：地主在同一回合買回滿 2 次後，這塊地鎖定到回合結束
 
     // ───────────────────────── 資料結構 ─────────────────────────
     enum Status {
@@ -168,8 +168,8 @@ contract MonopolyCore {
         uint8[24] levels;
         Spec[24] specs;
         uint256[24] prices; // 目前地價：買地時是基礎價，每次易手漲 TAKEOVER_PCT%；無主地是 0
-        address[24] firstOwners; // 原地主：第一個買下這塊地的人
-        uint8[24] buybacks; // 原地主買回的次數（高價收購或吸血鬼搶回都算）
+        address[24] firstOwners; // 地主：回合結束時拿著地的人；搶地戰中是被收購前的地主（可以買回的人）
+        uint8[24] buybacks; // 搶地戰中地主這回合買回的次數，回合結束歸零
     }
 
     CarbonToken public immutable carbon;
@@ -193,6 +193,7 @@ contract MonopolyCore {
     event PassedStart(uint256 indexed roomId, address indexed player, uint256 salary);
     event TileBought(uint256 indexed roomId, address indexed player, uint8 tile, uint256 price, Spec spec);
     /// @param price 收購者付給原地主的松果（目前價值 × 120%）
+    /// @param buyback 搶地戰中被收購的地主買回（buybackTile）
     event TileTakenOver(
         uint256 indexed roomId, address indexed buyer, address indexed seller, uint8 tile, uint256 price, bool buyback
     );
@@ -266,7 +267,8 @@ contract MonopolyCore {
     error TurnExpired();
     error GamePaused(); // 房主暫停中，遊戲行動要等繼續
     error NotTakeoverable(); // 高價收購只能收購所在格、別人的地
-    error BuybackLimit(); // 原地主已經買回 MAX_BUYBACKS 次，這塊地鎖定，高價收購和吸血鬼都不能再搶
+    error AwaitingBuyback(); // 搶地戰：地主還沒表態（買回或放棄），收購者不能結束回合
+    error BuybackLimit(); // 搶地戰：地主這回合已經買回 MAX_BUYBACKS 次（或吸血鬼想搶正在搶地戰的地）
 
     constructor(CarbonToken carbon_) {
         carbon = carbon_;
@@ -503,12 +505,14 @@ contract MonopolyCore {
         r.prices[tile] = price;
         r.firstOwners[tile] = who;
         r.buybacks[tile] = 0;
+        r.upgraded = true; // 買地就是蓋到 1 級，算這回合的升級，不能買完馬上再升
         emit TileBought(roomId, who, tile, price, spec);
     }
 
     /// @notice 高價收購目前所在、別人的地：付「目前價值（含升級）× 120%」給地主，地主不能拒絕，不排黑煙。
     ///         等級與特化維持原本的，地價漲 120%，所以易手後的目前價值等於這次付出的金額。
-    ///         原地主買回自己的地每次算 1 次（用吸血鬼搶回也算），滿 MAX_BUYBACKS 次後這塊地鎖定，高價收購和吸血鬼都不能再搶。
+    ///         收購後開始搶地戰：地主（firstOwners）可以在這回合內用 buybackTile 買回，買回滿 MAX_BUYBACKS 次就鎖定到回合結束。
+    ///         收購到的地這回合不能升級，否則地主要多付升級費才買得回來。
     function takeoverTile(uint256 roomId)
         external
         onlyCurrent(roomId)
@@ -524,11 +528,37 @@ contract MonopolyCore {
         address seller = r.owners[tile];
         if (seller == address(0) || seller == msg.sender) revert NotTakeoverable();
         if (r.buybacks[tile] >= MAX_BUYBACKS) revert BuybackLimit();
-        bool buyback = r.firstOwners[tile] == msg.sender;
-        if (buyback) r.buybacks[tile] += 1;
+        r.upgraded = true;
         uint256 price = _changeHands(roomId, r, p, tile, seller);
-        emit TileTakenOver(roomId, msg.sender, seller, tile, price, buyback);
+        emit TileTakenOver(roomId, msg.sender, seller, tile, price, false);
         _checkWin(roomId, r, seller);
+    }
+
+    /// @notice 搶地戰：目前玩家收購了你的地，你要表態。buy = true 馬上買回（一樣付目前價值 × 120%），
+    ///         他也可以再收購回去，你這回合買回滿 MAX_BUYBACKS 次後鎖定；buy = false 放棄，他馬上成為地主。
+    ///         你表態前他不能結束回合（你離線時不用等）。回合結束時拿著地的人就是地主。
+    function buybackTile(uint256 roomId, bool buy)
+        external
+        playing(roomId)
+        notPaused(roomId)
+        activeTurn(roomId)
+        countsAsAction(roomId)
+    {
+        Room storage r = rooms[roomId];
+        PlayerState storage p = states[roomId][msg.sender];
+        address holder = r.players[r.currentIdx];
+        uint8 tile = states[roomId][holder].position;
+        if (holder == msg.sender || r.owners[tile] != holder || r.firstOwners[tile] != msg.sender) revert NotTakeoverable();
+        if (!buy) {
+            r.firstOwners[tile] = holder;
+            return;
+        }
+        if (r.buybacks[tile] >= MAX_BUYBACKS) revert BuybackLimit();
+        if (p.smoke > SMOKE_LOCK) revert SmokeLocked(p.smoke);
+        r.buybacks[tile] += 1;
+        uint256 price = _changeHands(roomId, r, p, tile, holder);
+        emit TileTakenOver(roomId, msg.sender, holder, tile, price, true);
+        _checkWin(roomId, r, holder);
     }
 
     /// @dev 易手（高價收購、吸血鬼奪地）：付目前價值（地價加升級投入）的 120% 給地主，地主的升級投資也拿得回來。
@@ -580,7 +610,13 @@ contract MonopolyCore {
         countsAsAction(roomId)
     {
         Room storage r = rooms[roomId];
-        if (!r.rolled && states[roomId][msg.sender].smoke <= SMOKE_LOCK) revert MustRollFirst();
+        PlayerState storage p = states[roomId][msg.sender];
+        if (!r.rolled && p.smoke <= SMOKE_LOCK) revert MustRollFirst();
+        // 搶地戰：剛收購的地，地主還沒表態（買回或放棄）就不能結束；地主離線不用等
+        address firstOwner = r.firstOwners[p.position];
+        if (r.owners[p.position] == msg.sender && firstOwner != msg.sender && !states[roomId][firstOwner].away) {
+            revert AwaitingBuyback();
+        }
         emit TurnEnded(roomId, msg.sender, false);
         _advanceTurn(roomId, r);
     }
@@ -755,14 +791,15 @@ contract MonopolyCore {
             if (t >= BOARD_SIZE) revert BadTarget();
             address victim = r.owners[t];
             if (victim == address(0) || victim == msg.sender) revert BadTarget();
-            if (r.buybacks[t] >= MAX_BUYBACKS) revert BuybackLimit(); // 買回滿 2 次的地已鎖定，吸血鬼也不能搶
-            if (r.firstOwners[t] == msg.sender) r.buybacks[t] += 1; // 原地主用吸血鬼搶回，和高價收購買回一樣算 1 次
+            if (r.buybacks[t] > 0) revert BuybackLimit(); // 正在搶地戰（地主已買回）的地不能用吸血鬼插手
             _changeHands(roomId, r, p, t, victim); // 付目前價值（含升級）的 120% 給原屋主當補償
+            r.firstOwners[t] = msg.sender; // 吸血鬼不開搶地戰，搶到就是新地主
             if (r.levels[t] < 3) r.levels[t] += 1;
             smoke = 40;
         } else if (a.skill == Skill.RugPull) {
             uint8 t = a.target;
-            if (t >= BOARD_SIZE || r.owners[t] != msg.sender) revert NotOwner();
+            // 搶地戰中（地主欄還不是自己）不能拆，否則原地主就沒機會買回
+            if (t >= BOARD_SIZE || r.owners[t] != msg.sender || r.firstOwners[t] != msg.sender) revert NotOwner();
             if (r.levels[t] < 2) revert BadTarget(); // 2 級以上才能抽，避免「買地→抽池」無限套利
             (,, uint256 base) = tileInfo(t);
             p.chips += (base * 3) / 2;
@@ -1060,7 +1097,13 @@ contract MonopolyCore {
     }
 
     function _advanceTurn(uint256 roomId, Room storage r) internal {
-        _settleTurnEnd(roomId, r, r.players[r.currentIdx]);
+        address who = r.players[r.currentIdx];
+        // 搶地戰結算：回合結束時拿著地的人就是地主，買回次數歸零（鎖定只到回合結束）
+        // 空地或特殊格的擁有者是 0，照寫也一樣，省掉判斷（合約接近大小上限）
+        uint8 t = states[roomId][who].position;
+        r.firstOwners[t] = r.owners[t];
+        r.buybacks[t] = 0;
+        _settleTurnEnd(roomId, r, who);
         if (r.status != Status.Playing) return; // 淨零勝利
         r.rolled = false;
         r.upgraded = false;
@@ -1315,7 +1358,7 @@ contract MonopolyCore {
         return (r.owners, r.levels, r.specs);
     }
 
-    /// @notice 每塊地的目前地價（無主地是 0）、原地主、原地主買回次數
+    /// @notice 每塊地的目前地價（無主地是 0）、地主（搶地戰中是可以買回的人）、這回合搶地戰的買回次數
     function getLand(uint256 roomId)
         external
         view
