@@ -2,6 +2,10 @@
 
 > 🎲 **第一次玩？先看 [玩法說明](HOW_TO_PLAY.md)，3 分鐘看懂。**
 
+> **English** · Select **English** in the header, then open **Rules** to learn how to play. Each tab remembers its own language.
+
+頁首和規則視窗都能切換繁體中文與英文。每個分頁獨立記住語言，重新整理後仍會保留，同一房間的玩家可以使用不同語言。
+
 區塊鏈與代幣經濟期末專案。所有遊戲帳本、閃電貸、碳權交易、議會投票都由智能合約執行，在本機鏈 (Anvil) 上用臨時錢包遊玩，不需要 MetaMask，也不需要真實資金。
 
 ## 技術組合
@@ -173,6 +177,9 @@ FlashCarbon/
 │       ├── flashPreview.test.ts  預覽的 Vitest 測試（對照合約同名測試），`npm --prefix frontend test`
 │       ├── balanceLog.ts      遊戲紀錄的松果變化（照事件金額加減，再和鏈上前後餘額對帳）
 │       ├── balanceLog.test.ts 松果變化的 Vitest 測試
+│       ├── i18n.ts          分頁語言偏好與中英文文字格式化
+│       ├── i18n.test.ts     2 個語言切換與文字格式測試
+│       ├── LanguageButton.tsx  頁首與規則視窗共用的語言按鈕
 │       ├── RulesModal.tsx     「規則」按鈕與說明視窗
 │       └── contracts/         部署後自動產生的地址與 ABI
 ├── scripts/                   一鍵啟動（start.mjs）、公開分享（share.mjs）、兩者共用的 devenv.mjs、閒置房間自動結束（keeper.mjs）、ABI 同步、Foundry 指令包裝、數值平衡模擬器（balance-sim.mjs）

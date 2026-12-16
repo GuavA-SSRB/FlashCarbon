@@ -1,3 +1,5 @@
+import { LanguageButton } from "./LanguageButton";
+import { tr, useLanguage, LocalizedError } from "./i18n";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import type { Address } from "viem";
 import { Actions } from "./Actions";
@@ -53,11 +55,16 @@ function seatFor(roomId: bigint | null): Address | undefined {
 }
 
 export default function App() {
+  const language = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.title = tr("FlashCarbon 碳權博弈大富翁", "FlashCarbon");
+  }, [language]);
   const [roomId, setRoomId] = useState<bigint | null>(readHashRoom());
   const [me, setMe] = useState<Address | undefined>(() => seatFor(readHashRoom()));
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [toast, setToast] = useState<{ ok: boolean; text: () => string } | null>(null);
   const { game, logs, error } = useGame(roomId);
   const sending = useRef(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -93,7 +100,7 @@ export default function App() {
   /// 輪到自己還沒操作，或已經被標離線時，點任何按鈕或選單都算「我還在」
   function onAnyClick(e: MouseEvent) {
     const target = e.target as Element;
-    // 標題列只有「登出」「回大廳」，那是離開，不是回來
+    // 標題列的登出、回大廳和語言切換都不算遊戲操作
     if (target.closest("header") || !target.closest("button, select, input, summary, .tile")) return;
     if (roomId === null || !me || game?.status !== "Playing") return;
     const myTurn = game.players[game.currentIdx]?.address === me;
@@ -133,7 +140,7 @@ export default function App() {
   useEffect(() => {
     checkChain()
       .then(() => setReady(true))
-      .catch((e) => setToast({ ok: false, text: `連不到本機鏈 (Anvil)：${e.message}` }));
+      .catch((e) => setToast({ ok: false, text: () => tr("連不到本機鏈 (Anvil)：{0}", "Cannot connect to the local chain (Anvil): {0}", e.message) }));
   }, []);
 
   useEffect(() => {
@@ -148,17 +155,17 @@ export default function App() {
   }, [roomId]);
 
   /// 所有按鈕共用：送交易、顯示結果、統計閃電貸回滾次數
-  async function act(label: string, fn: () => Promise<unknown>): Promise<ActResult> {
+  async function act(label: () => string, fn: () => Promise<unknown>): Promise<ActResult> {
     if (sending.current) return { ok: false, error: "Busy" };
     sending.current = true;
     setBusy(true);
     setToast(null);
     try {
       await enqueue(fn);
-      setToast({ ok: true, text: `${label} 成功` });
+      setToast({ ok: true, text: () => tr("{0} 成功", "{0} — success", label()) });
       return { ok: true };
     } catch (e) {
-      const { name, text } = explainError(e);
+      const { name } = explainError(e);
       if (name === "RepayFailed" && roomId !== null) {
         // 回滾的交易不會留下任何鏈上狀態，所以只能在前端記錄
         try {
@@ -167,7 +174,7 @@ export default function App() {
           /* 無法存也沒關係 */
         }
       }
-      setToast({ ok: false, text });
+      setToast({ ok: false, text: () => explainError(e).text });
       return { ok: false, error: name };
     } finally {
       sending.current = false;
@@ -191,7 +198,7 @@ export default function App() {
 
   /// 房主的錢包要用房號推導，所以先讀出下一個房號；被別人搶先建房（BadRoom）就換下一號重試
   async function createRoom(nickname: string, password: string) {
-    await act("建立房間", async () => {
+    await act(() => tr("建立房間", "Create room"), async () => {
       for (let attempt = 0; ; attempt++) {
         const id = (await publicClient.readContract({ ...core, functionName: "roomCount" })) + 1n;
         const key = deriveKey(id, nickname, password);
@@ -212,11 +219,11 @@ export default function App() {
   async function sitDown(id: bigint, game: GameView, nickname: string, password: string) {
     const key = deriveKey(id, nickname, password);
     const seated = game.players.some((p) => p.address === accountOf(key).address);
-    await act(seated ? "重新連線" : "加入房間", async () => {
+    await act(() => seated ? tr("重新連線", "Reconnect") : tr("加入房間", "Join room"), async () => {
       if (!seated) {
         if (game.status !== "Lobby") {
           const known = game.players.some((p) => p.nickname === nickname);
-          throw new Error(known ? "密碼不對" : "遊戲已經開始，這個房間沒有這個綽號");
+          throw new LocalizedError(() => known ? tr("密碼不對", "Incorrect password") : tr("遊戲已經開始，這個房間沒有這個綽號", "The game has started and this nickname has no seat here."));
         }
         await send({ ...core, functionName: "joinRoom", args: [id, nickname] }, accountOf(key));
       }
@@ -230,15 +237,15 @@ export default function App() {
     <div className="app" onClick={onAnyClick}>
       <header>
         <h1>
-          <Icon name="carbon" size={26} /> FlashCarbon 碳權博弈大富翁
+          <Icon name="carbon" size={26} /> {tr("FlashCarbon 碳權博弈大富翁", "FlashCarbon")}
         </h1>
         {roomId !== null && (
           <div className="me">
-            <span className="chip">房間 {roomId.toString()}</span>
+            <span className="chip">{tr("房間 {0}", "Room {0}", roomId.toString())}</span>
             <span className="chip">
               {me ? (
                 <>
-                  你是 <b>{myNickname ?? short(me)}</b>
+                  {tr("你是", "Playing as")} <b>{myNickname ?? short(me)}</b>
                   <button
                     className="link"
                     onClick={() => {
@@ -246,38 +253,39 @@ export default function App() {
                       signOut(roomId);
                     }}
                   >
-                    登出
+                    {tr("登出", "Sign out")}
                   </button>
                 </>
               ) : (
-                "觀戰中"
+                tr("觀戰中", "Spectating")
               )}
             </span>
             <button className="link" onClick={() => goRoom(null)}>
-              回大廳
+              {tr("回大廳", "Lobby")}
             </button>
           </div>
         )}
+        <LanguageButton />
       </header>
 
-      {toast && <div className={`toast ${toast.ok ? "ok" : "bad"}`}>{toast.text}</div>}
-      {error && <div className="toast bad">讀取鏈上資料失敗：{error}</div>}
+      {toast && <div className={`toast ${toast.ok ? "ok" : "bad"}`}>{toast.text()}</div>}
+      {error && <div className="toast bad">{tr("讀取鏈上資料失敗：{0}", "Could not read game data: {0}", error)}</div>}
 
       {!ready ? (
-        <p className="center">連線到本機鏈中…請確認已執行 <code>npm run chain</code> 和 <code>npm run deploy</code></p>
+        <p className="center">{tr("連線到本機鏈中…請確認已執行", "Connecting to the local chain… Make sure you have run")} <code>npm run chain</code> {tr("和", "and")} <code>npm run deploy</code></p>
       ) : roomId === null ? (
         <Lobby busy={busy} onCreate={createRoom} onEnter={goRoom} />
       ) : !game ? (
-        <p className="center">讀取房間中…</p>
+        <p className="center">{tr("讀取房間中…", "Loading room…")}</p>
       ) : game.status === "None" ? (
-        <p className="center">房間不存在。<button onClick={() => goRoom(null)}>回大廳</button></p>
+        <p className="center">{tr("房間不存在。", "Room not found.")}<button onClick={() => goRoom(null)}>{tr("回大廳", "Lobby")}</button></p>
       ) : (
         <>
           {!me && game.status !== "Finished" && (
             <div className="card">
               <SeatForm
-                title={game.status === "Lobby" ? "加入這個房間" : "我是這局的玩家：重新連線"}
-                submitLabel={game.status === "Lobby" ? "加入 / 重新連線" : "重新連線"}
+                title={game.status === "Lobby" ? tr("加入這個房間", "Join this room") : tr("我是這局的玩家：重新連線", "Return to your seat")}
+                submitLabel={game.status === "Lobby" ? tr("加入 / 重新連線", "Join / Reconnect") : tr("重新連線", "Reconnect")}
                 busy={busy}
                 onSubmit={(n, p) => sitDown(roomId, game, n, p)}
               />
@@ -300,19 +308,18 @@ function Lobby(props: { busy: boolean; onCreate: (nickname: string, password: st
   return (
     <div className="lobby">
       <div className="lobby-hero">
-        <h2>開一桌碳權大富翁</h2>
+        <h2>{tr("開一桌碳權大富翁", "Play the carbon market")}</h2>
         <p>
-          用「綽號＋密碼」當玩家：同一組綽號密碼在任何分頁、任何電腦都能回到原本的座位，每個房間各自一個帳號。開 2～
-          {MAX_PLAYERS} 個分頁、用不同綽號，就能在同一台電腦測試多人。
+          {tr("用「綽號＋密碼」當玩家：同一組綽號密碼在任何分頁、任何電腦都能回到原本的座位，每個房間各自一個帳號。開 2～ {0} 個分頁、用不同綽號，就能在同一台電腦測試多人。", "Use the same nickname and password to return to your seat from any tab or computer. Each room has separate accounts. To play on one computer, open 2–{0} tabs and choose a different nickname in each.", MAX_PLAYERS)}
         </p>
       </div>
       <div className="lobby-grid">
         <div className="card">
-          <SeatForm title="建立新房間" note="你會是房主，負責按開始。" submitLabel="建立房間" busy={props.busy} onSubmit={props.onCreate} />
+          <SeatForm title={tr("建立新房間", "Create a room")} note={tr("你會是房主，負責按開始。", "As host, you start the game.")} submitLabel={tr("建立房間", "Create room")} busy={props.busy} onSubmit={props.onCreate} />
         </div>
         <div className="card">
-          <h3>進入房間</h3>
-          <p className="muted small">進入後可以直接觀戰，要加入或重新連線再輸入綽號密碼。</p>
+          <h3>{tr("進入房間", "Enter a room")}</h3>
+          <p className="muted small">{tr("進入後可以直接觀戰，要加入或重新連線再輸入綽號密碼。", "Enter to watch. You can then sign in to join or reconnect.")}</p>
           <form
             className="row"
             onSubmit={(e) => {
@@ -320,9 +327,9 @@ function Lobby(props: { busy: boolean; onCreate: (nickname: string, password: st
               if (id) props.onEnter(BigInt(id));
             }}
           >
-            <input placeholder="房間編號" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} />
+            <input placeholder={tr("房間編號", "Room number")} inputMode="numeric" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} />
             <button type="submit" disabled={!id}>
-              進入
+              {tr("進入", "Enter")}
             </button>
           </form>
         </div>
@@ -354,10 +361,10 @@ function SeatForm(props: {
       <h3>{props.title}</h3>
       {props.note && <p className="muted small">{props.note}</p>}
       <div className="row">
-        <input placeholder="綽號（所有人看得到）" value={nickname} onChange={(e) => setNickname(e.target.value)} />
+        <input placeholder={tr("綽號（所有人看得到）", "Public nickname")} value={nickname} onChange={(e) => setNickname(e.target.value)} />
         <input
           type="password"
-          placeholder={`密碼（至少 ${MIN_PASSWORD} 碼）`}
+          placeholder={tr("密碼（至少 {0} 碼）", "Password ({0}+ characters)", MIN_PASSWORD)}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
@@ -367,8 +374,8 @@ function SeatForm(props: {
       </div>
       <p className={bytes > MAX_NICKNAME_BYTES ? "small warn-text" : "muted small"}>
         {bytes > MAX_NICKNAME_BYTES
-          ? "綽號太長了（中文最多約 8 個字）"
-          : "臨時密碼只用來回到這個座位，別人知道就能冒充你，不要用真正的密碼。忘了就只能觀戰。"}
+          ? tr("綽號太長了（中文最多約 8 個字）", "Nickname too long (24 bytes maximum).")
+          : tr("臨時密碼只用來回到這個座位，別人知道就能冒充你，不要用真正的密碼。忘了就只能觀戰。", "Choose a temporary password just for this seat. Anyone who knows it can play as you. Avoid reusing a real password. If you forget it, you can only watch.")}
       </p>
     </form>
   );
@@ -378,9 +385,9 @@ function WaitingRoom({ game, roomId, busy, act }: { game: GameView; roomId: bigi
   const isHost = game.host === myAddress();
   return (
     <div className="card waiting">
-      <h2>房間 {roomId.toString()}，等玩家入座</h2>
+      <h2>{tr("房間 {0}，等玩家入座", "Room {0} · Waiting for players", roomId.toString())}</h2>
       <p className="small">
-        把網址分享給其他分頁或同區網的電腦：<code>{location.href}</code>
+        {tr("把網址分享給其他分頁或同區網的電腦：", "Share this link with other tabs or devices on your network:")}<code>{location.href}</code>
       </p>
       <ol className="seats">
         {Array.from({ length: MAX_PLAYERS }, (_, i) => {
@@ -393,10 +400,10 @@ function WaitingRoom({ game, roomId, busy, act }: { game: GameView; roomId: bigi
                   <span className="seat-name" title={playerName(game, p.address)}>
                     {playerName(game, p.address)}
                   </span>
-                  {p.address === game.host && <Icon name="crown" size={15} className="i-host" title="房主" />}
+                  {p.address === game.host && <Icon name="crown" size={15} className="i-host" title={tr("房主", "Host")} />}
                 </>
               ) : (
-                <span className="muted">空位</span>
+                <span className="muted">{tr("空位", "Open")}</span>
               )}
             </li>
           );
@@ -406,12 +413,12 @@ function WaitingRoom({ game, roomId, busy, act }: { game: GameView; roomId: bigi
         <button
           className="primary"
           disabled={busy || game.players.length < 2}
-          onClick={() => act("開始遊戲", () => send({ ...core, functionName: "startGame", args: [roomId] }))}
+          onClick={() => act(() => tr("開始遊戲", "Start game"), () => send({ ...core, functionName: "startGame", args: [roomId] }))}
         >
-          開始遊戲（{game.players.length}/{MAX_PLAYERS} 人）
+          {tr("開始遊戲（{0}/{1} 人）", "Start game ({0}/{1} players)", game.players.length, MAX_PLAYERS)}
         </button>
       ) : (
-        <p className="muted">等房主按開始。</p>
+        <p className="muted">{tr("等房主按開始。", "Waiting for the host to start.")}</p>
       )}
     </div>
   );

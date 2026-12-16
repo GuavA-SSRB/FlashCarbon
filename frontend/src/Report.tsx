@@ -1,9 +1,10 @@
+import { tr } from "./i18n";
 // 遊戲結束：勝負、資產總覽與賽後學習報告卡
 import { useState, type PointerEvent } from "react";
 import type { Address } from "viem";
 import { PLAYER_COLORS, TILES, landPrice, tileValue } from "./board";
 import { readRollbacks } from "./ui";
-import { playerName, WIN_ABORTED, WIN_TYPES, type GameView, type LogLine } from "./useGame";
+import { playerName, WIN_ABORTED, winTypes, type GameView, type LogLine } from "./useGame";
 
 /// 提前結束時列出每個人的資產（照座位順序，不排名）
 function AssetSummary({ game }: { game: GameView }) {
@@ -16,12 +17,12 @@ function AssetSummary({ game }: { game: GameView }) {
     <table className="assets">
       <thead>
         <tr>
-          <th>玩家</th>
-          <th>松果</th>
-          <th>地產價值</th>
-          <th>碳權</th>
-          <th>淨零進度</th>
-          <th>黑煙</th>
+          <th>{tr("玩家", "Player")}</th>
+          <th>{tr("松果", "Pinecones")}</th>
+          <th>{tr("地產價值", "Land value")}</th>
+          <th>{tr("碳權", "Credits")}</th>
+          <th>{tr("淨零進度", "Net zero")}</th>
+          <th>{tr("黑煙", "Smoke")}</th>
         </tr>
       </thead>
       <tbody>
@@ -62,7 +63,7 @@ function chipHistory(game: GameView, logs: LogLine[]) {
     rows.push(players.map((who, i) => Number(l.chips!.moves.find((m) => m.who === who)?.to ?? prev[i])));
   }
   const fromStart = logs.some((l) => l.icon === "flag"); // GameStarted 還在紀錄裡
-  return { rows, events, start: fromStart ? "開局" : "紀錄最早一筆" };
+  return { rows, events, start: fromStart ? tr("開局", "Start") : tr("紀錄最早一筆", "First record") };
 }
 
 const W = 640;
@@ -115,7 +116,7 @@ function ChipChart({ game, logs }: { game: GameView; logs: LogLine[] }) {
         <svg
           viewBox={`0 0 ${W} ${H}`}
           role="img"
-          aria-label="每位玩家的松果走勢"
+          aria-label={tr("每位玩家的松果走勢", "Pinecone balances by player")}
           onPointerMove={onMove}
           onPointerDown={onMove}
           onPointerLeave={() => setHover(null)}
@@ -132,7 +133,7 @@ function ChipChart({ game, logs }: { game: GameView; logs: LogLine[] }) {
             {start}
           </text>
           <text className="cc-tick" x={W - PAD.r} y={H - 6} textAnchor="end">
-            結束（共 {events.length} 筆松果變化）
+            {tr("結束（共 {0} 筆松果變化）", "End ({0} balance changes)", events.length)}
           </text>
           {hover !== null && <line className="cc-cross" x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} />}
           {game.players.map((p, i) => (
@@ -156,15 +157,15 @@ function ChipChart({ game, logs }: { game: GameView; logs: LogLine[] }) {
         )}
       </div>
       <details className="cc-table">
-        <summary>看數字</summary>
+        <summary>{tr("看數字", "View numbers")}</summary>
         <table className="assets">
           <thead>
             <tr>
-              <th>玩家</th>
+              <th>{tr("玩家", "Player")}</th>
               <th>{start}</th>
-              <th>最高</th>
-              <th>最低</th>
-              <th>結束</th>
+              <th>{tr("最高", "High")}</th>
+              <th>{tr("最低", "Low")}</th>
+              <th>{tr("結束", "End")}</th>
             </tr>
           </thead>
           <tbody>
@@ -194,22 +195,21 @@ export function ReportCard({ game, roomId, logs }: { game: GameView; roomId: big
   const aborted = game.winType === WIN_ABORTED;
   return (
     <div className="card report">
-      <h2>{aborted ? "遊戲提前結束" : `${playerName(game, game.winner)} 獲勝`}</h2>
-      <p>{WIN_TYPES[game.winType]}</p>
+      <h2>{aborted ? tr("遊戲提前結束", "Game ended early") : tr("{0} 獲勝", "{0} wins", playerName(game, game.winner))}</h2>
+      <p>{winTypes()[game.winType]}</p>
       {aborted && <AssetSummary game={game} />}
-      <h3>松果走勢</h3>
+      <h3>{tr("松果走勢", "Pinecone history")}</h3>
       <ChipChart game={game} logs={logs} />
-      <h3>賽後學習報告卡</h3>
+      <h3>{tr("賽後學習報告卡", "Post-game review")}</h3>
       <ul>
         <li>
-          閃電貸還不出錢、整筆取消（原子性回滾）：{readRollbacks(roomId)} 次 —— 取消的交易在鏈上不留痕跡。
+          {tr("閃電貸還不出錢、整筆取消（原子性回滾）：{0} 次 —— 取消的交易在鏈上不留痕跡。", "Flash loans reversed after failed repayment: {0}. These transactions leave no game events on the blockchain.", readRollbacks(roomId))}
         </li>
         <li>
-          全場淨零進度（不含抵銷黑煙的碳權）：{totalRetired.toString()} 片；全場剩餘黑煙：{totalSmoke.toString()}
+          {tr("全場淨零進度（不含抵銷黑煙的碳權）：{0} 片；全場剩餘黑煙：{1}", "Total net-zero points (excluding smoke offsets): {0}. Remaining smoke: {1}.", totalRetired.toString(), totalSmoke.toString())}
         </li>
         <li>
-          反思：本局的碳權除了開局注入交易所的一批和發給後手玩家的補償，只能由「生態地主」產出，而每次擲骰都會排煙，商業地主要買碳權來抵銷 ——
-          真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？
+          {tr("反思：本局的碳權除了開局注入交易所的一批和發給後手玩家的補償，只能由「生態地主」產出，而每次擲骰都會排煙，商業地主要買碳權來抵銷 —— 真實碳市場也有類似爭議：碳權的產生是否真的對應減排？還是只是讓排放者花錢買心安（漂綠）？", "Think about the market. Eco reserves generate credits, but every roll adds smoke. Players with trade reserves need to buy credits to offset it. Do real carbon credits always represent actual emission cuts, or can buying them become greenwashing?")}
         </li>
       </ul>
     </div>

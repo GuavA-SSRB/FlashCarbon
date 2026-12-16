@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // 棋盤：外圈 24 格，中央是骰盤和兩個交易所的行情。
 // 也負責三種「讓事情看得見」的回饋：選技能目標時亮起可選的格子、新事件發生時格子閃一下並在骰盤下方出字幕、
 // 技能閃電貸回滾時重播整個過程。
@@ -88,11 +89,11 @@ export function Board({ game, logs, selected, onSelect, pick, onCancelPick, mark
           <div className="pick-banner" role="status">
             <Icon name="target" size={18} />
             <span>
-              點棋盤上亮起的格子，當作{pick.prompt}
-              {pick.valid.length === 0 && "（目前沒有可以選的格子）"}
+              {tr("點棋盤上亮起的格子，當作{0}", "Choose a highlighted tile for {0}", pick.prompt)}
+              {pick.valid.length === 0 && tr("（目前沒有可以選的格子）", " (no eligible tiles)")}
             </span>
             <button className="secondary small-btn" onClick={onCancelPick}>
-              取消
+              {tr("取消", "Cancel")}
             </button>
           </div>
         ) : (
@@ -159,7 +160,8 @@ function useEventFeed(logs: LogLine[], settled: boolean) {
 
 /// 技能閃電貸回滾的重播：一行行演出借錢和技能，還款失敗後蓋上「整筆回滾」，每一行倒帶劃掉
 function ReplayCard({ replay, onClose }: { replay: Replay; onClose: () => void }) {
-  const n = replay.rows.length;
+  const rows = replay.rows();
+  const n = rows.length;
   useEffect(() => {
     const t = setTimeout(onClose, 16000);
     return () => clearTimeout(t);
@@ -168,28 +170,28 @@ function ReplayCard({ replay, onClose }: { replay: Replay; onClose: () => void }
     <div className="replay" role="status" style={{ "--n": n } as CSSProperties}>
       <div className="replay-head">
         <Icon name="rewind" size={18} />
-        閃電貸重播
-        <button className="icon-btn" onClick={onClose} aria-label="關閉重播">
+        {tr("閃電貸重播", "Flash loan replay")}
+        <button className="icon-btn" onClick={onClose} aria-label={tr("關閉重播", "Close replay")}>
           <Icon name="close" size={16} />
         </button>
       </div>
       <ol>
-        {replay.rows.map((r, i) => (
+        {rows.map((r, i) => (
           <li key={i} style={{ "--i": i, "--r": n - 1 - i } as CSSProperties}>
             <span>{r.label}</span>
             <b>{r.value}</b>
           </li>
         ))}
         <li className="repay" style={{ "--i": n } as CSSProperties}>
-          <span>還款：要還 {replay.due}</span>
-          <b>手上只有 {replay.had}</b>
+          <span>{tr("還款：要還 {0}", "Due: {0}", replay.due)}</span>
+          <b>{tr("手上只有 {0}", "Available: {0}", replay.had)}</b>
         </li>
       </ol>
       <div className="stamp" style={{ "--i": n + 1 } as CSSProperties}>
-        <Icon name="rewind" size={20} /> 整筆回滾
+        <Icon name="rewind" size={20} /> {tr("整筆回滾", "Transaction reversed")}
       </div>
       <p className="replay-note" style={{ "--i": n + 2 } as CSSProperties}>
-        同一筆交易裡只要有一步失敗，前面每一步都會倒帶。鏈上的松果、黑煙和地，都跟沒發生過一樣。
+        {tr("同一筆交易裡只要有一步失敗，前面每一步都會倒帶。鏈上的松果、黑煙和地，都跟沒發生過一樣。", "If any step fails, every step is undone. Your pinecones, smoke and reserves stay unchanged on the blockchain.")}
       </p>
     </div>
   );
@@ -230,8 +232,8 @@ function Tile({ t, game, selected, pickable, marks, pulse, replaying, tokens, on
   };
   const title =
     t.kind === "property"
-      ? `${t.name}｜地價 ${price}｜過路費 ${rentOf(price, Math.max(level, 1))}｜${POOLS[poolOfTile(t.id)].name}`
-      : `${t.name}｜${POOLS[poolOfTile(t.id)].name}`;
+      ? tr("{0}｜地價 {1}｜過路費 {2}｜{3}", "{0} | Land {1} | Rent {2} | {3}", t.name, price, rentOf(price, Math.max(level, 1)), POOLS[poolOfTile(t.id)].name)
+      : tr("{0}｜{1}", "{0} | {1}", t.name, POOLS[poolOfTile(t.id)].name);
 
   return (
     <div
@@ -257,7 +259,7 @@ function Tile({ t, game, selected, pickable, marks, pulse, replaying, tokens, on
     >
       <span className="tid">{t.id}</span>
       {marks.length > 0 && (
-        <span className="marks" aria-label={`第 ${marks.join("、")} 個技能的目標`}>
+        <span className="marks" aria-label={tr("第 {0} 個技能的目標", "Target of skill {0}", marks.join(tr("、", ", ")))}>
           {marks.map((m) => (
             <i key={m}>{m}</i>
           ))}
@@ -273,11 +275,14 @@ function Tile({ t, game, selected, pickable, marks, pulse, replaying, tokens, on
           <div className="band" style={{ "--grp": GROUPS[t.group].color } as CSSProperties}>
             <Icon name={GROUP_ICONS[t.group]} size={15} />
           </div>
-          <div className="tname">{t.name}</div>
+          <div className="tname">
+            <span className="full-name">{t.name}</span>
+            <span className="short-name">{t.shortName ?? t.name}</span>
+          </div>
           <div className="tfoot">
             {owned ? (
               <>
-                <span className="levels" aria-label={`等級 ${level}`}>
+                <span className="levels" aria-label={tr("等級 {0}", "Level {0}", level)}>
                   {[1, 2, 3].map((n) => (
                     <i key={n} className={n <= level ? "on" : undefined} />
                   ))}
@@ -324,14 +329,14 @@ function PoolTicker({ game, pool, plan }: { game: GameView; pool: 0 | 1; plan: P
     <>
       <div className="tk-name">
         {POOLS[pool].name}
-        {cheaper && <span className="tk-cheap">比較便宜</span>}
+        {cheaper && <span className="tk-cheap">{tr("比較便宜", "Cheaper")}</span>}
       </div>
       <div className="tk-price">
-        <Icon name="carbon" size={16} className="i-carbon" />1 片 ≈ {poolPrice(p)}
+        <Icon name="carbon" size={16} className="i-carbon" />{tr("1 片 ≈ {0}", "1 cTON ≈ {0}", poolPrice(p))}
         <Icon name="chips" size={16} className="i-chips" />
       </div>
       <div className="tk-depth">
-        池子存量 {p.carbon.toString()} 片／{p.chips.toLocaleString("en-US")} 松果
+        {tr("池子存量 {0} 片／{1} 松果", "Pool: {0} cTON / {1} pinecones", p.carbon.toString(), p.chips.toLocaleString("en-US"))}
       </div>
       {labels.length > 0 && (
         <div className="tk-plan">
@@ -345,9 +350,9 @@ function PoolTicker({ game, pool, plan }: { game: GameView; pool: 0 | 1; plan: P
   const cls = `ticker ${pool === 0 ? "forest" : "city"}`;
   if (!plan) return <div className={cls}>{body}</div>;
   return (
-    <button className={`${cls} pickable`} title="在這裡買、另一邊賣：自動填入碳權閃電貸的最佳數量" onClick={() => plan.onPick(pool)}>
+    <button className={`${cls} pickable`} title={tr("在這裡買、另一邊賣：自動填入碳權閃電貸的最佳數量", "Fill the best carbon flash loan to buy here and sell on the other exchange")} onClick={() => plan.onPick(pool)}>
       {body}
-      <span className="tk-hint">點這裡：在這裡買、另一邊賣</span>
+      <span className="tk-hint">{tr("點這裡：在這裡買、另一邊賣", "Buy here, sell there")}</span>
     </button>
   );
 }
@@ -395,10 +400,10 @@ function DiceTray({
   return (
     <div className="tray" style={{ "--pc": color } as CSSProperties}>
       <div className="round">
-        第 {game.round} / {TOTAL_ROUNDS} 回合
+        {tr("第 {0} / {1} 回合", "Round {0} / {1}", game.round, TOTAL_ROUNDS)}
         {council && (
           <span className="pill council">
-            <Icon name="council" size={13} /> 議會表決中
+            <Icon name="council" size={13} /> {tr("議會表決中", "Voting open")}
           </span>
         )}
       </div>
@@ -412,21 +417,21 @@ function DiceTray({
           </div>
           <div
             className={`dice${prev ? " prev" : ""}`}
-            title={prev ? `上一擲：${playerName(game, lastRoll!.actor!)}` : undefined}
-            aria-label={!d1 ? "還沒擲骰" : `${prev ? `上一擲是 ${playerName(game, lastRoll!.actor!)} 的，` : ""}骰子 ${d1} 和 ${d2}，共 ${d1 + d2}`}
+            title={prev ? tr("上一擲：{0}", "Last roll: {0}", playerName(game, lastRoll!.actor!)) : undefined}
+            aria-label={!d1 ? tr("還沒擲骰", "No roll yet") : tr("{0}骰子 {1} 和 {2}，共 {3}", "{0}Dice: {1} and {2}, total {3}", prev ? tr("上一擲是 {0} 的，", "Last roll by {0}. ", playerName(game, lastRoll!.actor!)) : "", d1, d2, d1 + d2)}
           >
             <Die value={faces[0]} rolling={rolling} />
             <Die value={faces[1]} rolling={rolling} />
           </div>
           <div className={`timer${left < 10 && !game.paused ? " warn" : ""}`}>
             <Icon name={game.paused ? "pause" : "timer"} size={15} />
-            {game.paused ? `暫停中，剩 ${left} 秒` : left > 0 ? `${left} 秒` : "時間到，等待結算"}
+            {game.paused ? tr("暫停中，剩 {0} 秒", "Paused · {0} s left", left) : left > 0 ? tr("{0} 秒", "{0} s", left) : tr("時間到，等待結算", "Time up · Settling")}
           </div>
         </>
       )}
-      <div className="world-smoke" title={`全場黑煙 ${totalSmoke}（每人超過 ${SMOKE_LOCK} 會被鎖住）`}>
+      <div className="world-smoke" title={tr("全場黑煙 {0}（每人超過 {1} 會被鎖住）", "Total smoke {0} (players lock above {1})", totalSmoke, SMOKE_LOCK)}>
         <Icon name="smoke" size={15} />
-        全場黑煙
+        {tr("全場黑煙", "Total smoke")}
         <span className="meter">
           <span style={{ width: `${Math.min(100, (totalSmoke / smokeCap) * 100)}%` }} />
         </span>
@@ -460,9 +465,9 @@ function TileDetail({ game, tile, onClose }: { game: GameView; tile: number; onC
     <div className="detail-head" style={t.kind === "property" ? { borderTopColor: GROUPS[t.group].color } : undefined}>
       <b>{t.name}</b>
       <span className="muted">
-        第 {t.id} 格｜{POOLS[poolOfTile(tile)].name}
+        {tr("第 {0} 格｜{1}", "Tile {0} | {1}", t.id, POOLS[poolOfTile(tile)].name)}
       </span>
-      <button className="icon-btn" onClick={onClose} aria-label="關閉">
+      <button className="icon-btn" onClick={onClose} aria-label={tr("關閉", "Close")}>
         <Icon name="close" size={16} />
       </button>
     </div>
@@ -470,24 +475,24 @@ function TileDetail({ game, tile, onClose }: { game: GameView; tile: number; onC
   if (t.kind !== "property") return <div className="detail">{head}</div>;
 
   const out =
-    game.specs[tile] === 0 ? `${ECO_YIELD * level} 片碳權` : `${((t.price * COMMERCE_YIELD_PCT) / 100) * level} 松果`;
+    game.specs[tile] === 0 ? tr("{0} 片碳權", "{0} cTON", ECO_YIELD * level) : tr("{0} 松果", "{0} pinecones", ((t.price * COMMERCE_YIELD_PCT) / 100) * level);
   const rows: [string, string][] = [
-    ["地主", has ? `${playerName(game, owner)}（等級 ${level}，${spec.name}）` : "還沒有人買"],
-    ["地價", `${price.toLocaleString("en-US")}（基礎價 ${t.price.toLocaleString("en-US")}）`],
-    ["目前價值", tileValue(price, level).toLocaleString("en-US")],
-    ["過路費", rentOf(price, Math.max(level, 1)).toLocaleString("en-US")],
+    [tr("地主", "Owner"), has ? tr("{0}（等級 {1}，{2}）", "{0} (level {1}, {2})", playerName(game, owner), level, spec.name) : tr("還沒有人買", "Vacant")],
+    [tr("地價", "Land price"), tr("{0}（基礎價 {1}）", "{0} (base {1})", price.toLocaleString("en-US"), t.price.toLocaleString("en-US"))],
+    [tr("目前價值", "Current value"), tileValue(price, level).toLocaleString("en-US")],
+    [tr("過路費", "Rent"), rentOf(price, Math.max(level, 1)).toLocaleString("en-US")],
   ];
   if (has) {
     rows.push(
-      ["每次擲骰產出", `${out}（同色系 3 塊同特化 ×2）`],
+      [tr("每次擲骰產出", "Per roll"), tr("{0}（同色系 3 塊同特化 ×2）", "{0} (×2 for a matching color and specialization set)", out)],
       [
-        "高價收購",
-        game.buybacks[tile] >= MAX_BUYBACKS ? `地主這回合已買回 ${MAX_BUYBACKS} 次，鎖定到回合結束` : takeoverPrice(price, level).toLocaleString("en-US"),
+        tr("高價收購", "Takeover"),
+        game.buybacks[tile] >= MAX_BUYBACKS ? tr("地主這回合已買回 {0} 次，鎖定到回合結束", "Locked until turn end after {0} buybacks", MAX_BUYBACKS) : takeoverPrice(price, level).toLocaleString("en-US"),
       ],
     );
     // 搶地戰中：地主欄還是被收購前的人，可以在這回合內買回
     if (game.firstOwners[tile] !== owner || game.buybacks[tile] > 0)
-      rows.push(["搶地戰", `${playerName(game, game.firstOwners[tile])} 這回合已買回 ${game.buybacks[tile]}/${MAX_BUYBACKS} 次`]);
+      rows.push([tr("搶地戰", "Buybacks"), tr("{0} 這回合已買回 {1}/{2} 次", "{0} used {1}/{2} buybacks this turn", playerName(game, game.firstOwners[tile]), game.buybacks[tile], MAX_BUYBACKS)]);
   }
   return (
     <div className="detail">

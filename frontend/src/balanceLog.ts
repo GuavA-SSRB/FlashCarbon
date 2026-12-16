@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // 遊戲紀錄的餘額變化：例如「付給 B 過路費 600（松果 1000 → 400；B 2000 → 2600）」。
 //
 // 事件裡沒有餘額，所以前端讀「這個區塊前一個區塊」的松果當起點，照事件順序把每一筆金額加減上去，
@@ -167,7 +168,7 @@ export function balanceNotes(
   name: (address: string) => string,
 ): string[] {
   return balanceMoves(events, before, after, players).map((n) =>
-    !n ? "" : n.summary ? `（松果：${n.moves.map((m) => `${name(m.who)} ${m.from} → ${m.to}`).join("、")}）` : format(n.moves, name),
+    !n ? "" : n.summary ? tr("（松果：{0}）", " (pinecones: {0})", n.moves.map((m) => `${name(m.who)} ${m.from} → ${m.to}`).join(tr("、", ", "))) : format(n.moves, name),
   );
 }
 
@@ -177,6 +178,6 @@ function format(moves: ChipMove[], name: (a: string) => string): string {
   if (!moves.length) return "";
   const [first, ...rest] = moves;
   const others = rest.filter((m) => m.from !== m.to).map((m) => `${name(m.who)} ${m.from} → ${m.to}`);
-  if (moves.length > 1 && first.from === first.to) return `（松果：${others.join("、")}）`;
-  return `（松果 ${first.from} → ${first.to}${others.length ? `；${others.join("、")}` : ""}）`;
+  if (moves.length > 1 && first.from === first.to) return tr("（松果：{0}）", " (pinecones: {0})", others.join(tr("、", ", ")));
+  return tr("（松果 {0} → {1}{2}）", " (pinecones {0} → {1}{2})", first.from, first.to, others.length ? `${tr("；", ", ")}${others.join(tr("、", ", "))}` : "");
 }
