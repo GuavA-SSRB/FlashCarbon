@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // 遊戲紀錄：時間軸排版。每行固定是「圖示｜說明＋松果變化」，圖示用玩家顏色；回合結束當成分隔線
 import { useRef, type CSSProperties } from "react";
 import type { ChipNote } from "./balanceLog";
@@ -16,7 +17,7 @@ export function Log({ game, logs }: { game: GameView; logs: LogLine[] }) {
 
   return (
     <details className="card log" open>
-      <summary>遊戲紀錄</summary>
+      <summary>{tr("遊戲紀錄", "Game log")}</summary>
       <ol className="log-lines">
         {logs.map((l) => {
           const fresh = !seen.current!.has(l.key);
@@ -60,7 +61,7 @@ function ChipTags({
   if (!moves.length) return null;
   const solo = moves.length === 1 && moves[0].who === actor?.toLowerCase();
   return (
-    <span className="chip-tags" title={note.summary ? "這個區塊的松果總變化（逐筆算不準時改列總數）" : undefined}>
+    <span className="chip-tags" title={note.summary ? tr("這個區塊的松果總變化（逐筆算不準時改列總數）", "Total pinecone change in this block when individual amounts are uncertain") : undefined}>
       {moves.map((m) => {
         const d = m.to - m.from;
         return (

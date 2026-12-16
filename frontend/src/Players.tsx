@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // 玩家列表：兩條勝利進度（資本家、淨零）擺在最前面，其他數值收成一排小標籤
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { PLAYER_COLORS } from "./board";
@@ -61,21 +62,21 @@ export function Players({ game }: { game: GameView }) {
               <b className="p-name" title={playerName(game, p.address)}>
                 {playerName(game, p.address)}
               </b>
-              {p.address === game.host && <Icon name="crown" size={15} className="i-host" title="房主" />}
+              {p.address === game.host && <Icon name="crown" size={15} className="i-host" title={tr("房主", "Host")} />}
               {p.away && (
                 <span className="pill bot">
-                  <Icon name="bot" size={13} /> BOT 代打
+                  <Icon name="bot" size={13} /> {tr("BOT 代打", "Bot playing")}
                 </span>
               )}
-              {p.address === me && i === game.currentIdx && <span className="pill now">你的回合</span>}
-              <span className={`p-smoke${locked ? " locked" : ""}`} title={`黑煙 ${smoke}，超過 ${SMOKE_LOCK} 會被鎖住`}>
+              {p.address === me && i === game.currentIdx && <span className="pill now">{tr("你的回合", "Your turn")}</span>}
+              <span className={`p-smoke${locked ? " locked" : ""}`} title={tr("黑煙 {0}，超過 {1} 會被鎖住", "Smoke: {0}. Locked above {1}.", smoke, SMOKE_LOCK)}>
                 <Icon name="smoke" size={15} />
                 {smoke}
               </span>
             </div>
 
             <div className="goals">
-              <div className="goal" title="松果達到門檻立刻獲勝（資本家勝利）">
+              <div className="goal" title={tr("松果達到門檻立刻獲勝（資本家勝利）", "Reach the pinecone target to win immediately as a Capitalist.")}>
                 <span className="g-label">
                   <Icon name="chips" size={14} className="i-chips" />
                   {p.chips.toLocaleString("en-US")}
@@ -86,7 +87,7 @@ export function Players({ game }: { game: GameView }) {
                   <span style={{ width: `${pct(p.chips, WIN_CHIPS)}%` }} />
                 </span>
               </div>
-              <div className="goal" title="淨零進度（銷毀碳權中超過抵銷黑煙的片數）；淨零勝利還要乾淨回合達標">
+              <div className="goal" title={tr("淨零進度（銷毀碳權中超過抵銷黑煙的片數）；淨零勝利還要乾淨回合達標", "Net-zero points come from credits retired beyond smoke offsets. You also need enough clean turns to win.")}>
                 <span className="g-label">
                   <Icon name="retired" size={14} className="i-retired" />
                   {p.retired.toString()}
@@ -99,29 +100,29 @@ export function Players({ game }: { game: GameView }) {
             </div>
 
             <div className="p-stats">
-              <span title="手上的碳權">
+              <span title={tr("手上的碳權", "Credits on hand")}>
                 <Icon name="carbon" size={14} className="i-carbon" />
-                {p.carbon.toString()} 片
+                {tr("{0} 片", "{0} cTON", p.carbon.toString())}
               </span>
               <span
                 className={cleanMet ? "met" : undefined}
-                title={`最近 ${NET_ZERO_WINDOW} 個自己的回合中，回合結束時 0 黑煙的回合數。淨零勝利要其中 ${NET_ZERO_CLEAN} 回合乾淨，而且結算當下 0 黑煙`}
+                title={tr("最近 {0} 個自己的回合中，回合結束時 0 黑煙的回合數。淨零勝利要其中 {1} 回合乾淨，而且結算當下 0 黑煙", "Turns ending with zero smoke in your last {0} turns. To win, finish clean at least {1} times and have zero smoke now.", NET_ZERO_WINDOW, NET_ZERO_CLEAN)}
               >
                 <Icon name="clean" size={14} />
-                乾淨回合 {p.cleanTurns}/{NET_ZERO_CLEAN}
+                {tr("乾淨回合 {0}/{1}", "Clean turns {0}/{1}", p.cleanTurns, NET_ZERO_CLEAN)}
               </span>
               {(p.yieldCarbon > 0n || p.yieldChips > 0n) && (
-                <span title="下次擲骰前的保護區產出">
+                <span title={tr("下次擲骰前的保護區產出", "Reserve output before your next roll")}>
                   <Icon name="yield" size={14} />
-                  產出 {p.yieldCarbon > 0n && `${p.yieldCarbon} 片`}
+                  {tr("產出", "Yield")} {p.yieldCarbon > 0n && tr("{0} 片", "{0} cTON", p.yieldCarbon)}
                   {p.yieldCarbon > 0n && p.yieldChips > 0n && "＋"}
-                  {p.yieldChips > 0n && `${p.yieldChips} 松果`}
+                  {p.yieldChips > 0n && tr("{0} 松果", "{0} pinecones", p.yieldChips)}
                 </span>
               )}
               {p.levyTurnsLeft > 0 && (
-                <span className="warn" title="全面碳稅還要繳的回合數">
+                <span className="warn" title={tr("全面碳稅還要繳的回合數", "Remaining turns subject to the Carbon Levy")}>
                   <Icon name="levy" size={14} />
-                  碳稅剩 {p.levyTurnsLeft} 回合
+                  {tr("碳稅剩 {0} 回合", "Levy: {0} turns left", p.levyTurnsLeft)}
                 </span>
               )}
             </div>

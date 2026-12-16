@@ -561,7 +561,7 @@ button.retire:hover:not(:disabled) { background: #479a60; }
 .rules-modal { position: relative; background: var(--card); border-radius: 20px; width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6); }
 .rules-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; padding: 16px 22px 12px; background: var(--moss); color: #fff; }
 .rules-head h2 { margin: 0; font-size: 24px; }
-.rules-head .icon-btn { margin-left: auto; color: #fff; }
+.rules-head .icon-btn { color: #fff; }
 .rules-nav { flex-basis: 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .rules-nav button {
   flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 99px; font-size: 12.5px;
@@ -637,4 +637,27 @@ button.retire:hover:not(:disabled) { background: #479a60; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* 語言切換在大廳、房間和規則視窗都可使用 */
+button.language {
+  padding: 6px 13px; border: 1px solid #ffffff80; border-radius: 99px;
+  background: #ffffff12; box-shadow: none; color: #fff; font-size: 14px;
+}
+header .me { margin-left: auto; }
+.rules-head .language { margin-left: auto; }
+
+html:lang(en) .tab { padding-inline: 3px; font-size: 13px; }
+html:lang(en) .tname { overflow-wrap: anywhere; line-height: 1.1; }
+html:lang(en) .special { line-height: 1.1; }
+
+.short-name { display: none; }
+@media (max-width: 640px) {
+  header .me { order: 1; margin-left: 0; }
+  html:lang(en) .tab { flex-direction: column; }
+  html:lang(en) .tname { font-size: 9.5px; }
+  html:lang(en) .tname .full-name { display: none; }
+  html:lang(en) .tname .short-name { display: inline; }
+  html:lang(en) .special { overflow-wrap: anywhere; }
+  html:lang(en) .rules-head h2 { font-size: 20px; }
 }

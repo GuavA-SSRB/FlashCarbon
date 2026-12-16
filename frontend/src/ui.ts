@@ -5,7 +5,7 @@ import type { GameView, PoolView } from "./useGame";
 export type ActResult = { ok: true } | { ok: false; error: string };
 
 /// 所有按鈕共用的送交易函式（App 的 act）：排隊送出、顯示結果
-export type Act = (label: string, fn: () => Promise<unknown>) => Promise<ActResult>;
+export type Act = (label: () => string, fn: () => Promise<unknown>) => Promise<ActResult>;
 
 /// 在棋盤上點格子當技能目標：只有 valid 裡的格子能點
 export interface TilePick {
@@ -18,7 +18,7 @@ export interface TilePick {
 /// 技能閃電貸回滾的重播：照預覽一步步演出「借錢 → 技能 → 還不出來 → 整筆倒帶」
 export interface Replay {
   id: number;
-  rows: { label: string; value: string }[];
+  rows: () => { label: string; value: string }[];
   due: string; // 要還多少
   had: string; // 還款前手上有多少
   tiles: number[]; // 技能動到的格子，重播時在棋盤上閃一下

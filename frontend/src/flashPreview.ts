@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // 技能閃電貸的盈虧預覽：照 MonopolyCore.flashCombo / _useSkill 的順序模擬一次。
 // 改了合約的技能算法或順序，這裡要一起改，否則預覽會和上鏈結果不一致。
 import { SKILLS, TILES, raisedLandPrice, takeoverPrice } from "./board";
@@ -70,11 +71,11 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
   let error: string | undefined;
 
   // flashCombo 開頭的檢查
-  if (smoke > SMOKE_LOCK) error = `黑煙 ${smoke} 超過 ${SMOKE_LOCK}，被鎖住，不能發動`;
-  if (borrow > FLASH_MAX_BORROW) error ||= `借款上限 ${fmt(FLASH_MAX_BORROW)}`;
+  if (smoke > SMOKE_LOCK) error = tr("黑煙 {0} 超過 {1}，被鎖住，不能發動", "Smoke {0} exceeds {1}. Skills locked.", smoke, SMOKE_LOCK);
+  if (borrow > FLASH_MAX_BORROW) error ||= tr("借款上限 {0}", "Maximum loan: {0}", fmt(FLASH_MAX_BORROW));
   const resonance = hasFullGroup(owners, me);
   const maxActions = resonance ? SKILL_SLOTS + 1 : SKILL_SLOTS;
-  if (slots.length > maxActions) error ||= `最多只能放 ${maxActions} 個技能（集齊同色系可解鎖第 ${SKILL_SLOTS + 1} 格）`;
+  if (slots.length > maxActions) error ||= tr("最多只能放 {0} 個技能（集齊同色系可解鎖第 {1} 格）", "Up to {0} skills. Complete a color set for slot {1}.", maxActions, SKILL_SLOTS + 1);
 
   // 借款
   addChips(me, borrow);
@@ -84,7 +85,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
   const steps: SkillStepPreview[] = [];
   for (const [i, s] of slots.entries()) {
     if (error) break;
-    const no = `第 ${i + 1} 個技能（${SKILLS[s.skill].name}）`;
+    const no = tr("第 {0} 個技能（{1}）", "Skill {0} ({1})", i + 1, SKILLS[s.skill].name);
     // 護盾在每個技能發動前重新判斷：前面的吸血鬼搶到地，後面的技能就有護盾
     const shield = owners.some((o, t) => same(o, me) && levels[t] > 0);
     const before = myChips();
@@ -96,18 +97,18 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
     if (s.skill === 0) {
       const victim = owners[t];
       if (t >= TILES.length || same(victim, ZERO) || same(victim, me)) {
-        error = `${no}：要選別人的地`;
+        error = tr("{0}：要選別人的地", "{0}: choose another player's reserve", no);
         break;
       }
       // 和合約一致：搶地戰中、地主已經買回的地，吸血鬼不能插手
       if (buybacks[t] > 0) {
-        error = `${no}：#${t} 正在搶地戰，地主已經買回，吸血鬼不能搶`;
+        error = tr("{0}：#{1} 正在搶地戰，地主已經買回，吸血鬼不能搶", "{0}: the owner bought back #{1} this turn. Vampire Attack cannot take it.", no, t);
         break;
       }
       // 和合約 _changeHands 一致：付目前價值（地價加升級）的 120%，地價本身漲 120%
       const cost = BigInt(takeoverPrice(prices[t], levels[t]));
       if (myChips() < cost) {
-        error = `${no}：松果不足，要付 ${fmt(cost)}，當下只有 ${fmt(myChips())}`;
+        error = tr("{0}：松果不足，要付 {1}，當下只有 {2}", "{0}: need {1} pinecones, have {2}", no, fmt(cost), fmt(myChips()));
         break;
       }
       addChips(me, -cost);
@@ -120,16 +121,16 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       label = `→ #${t} ${TILES[t].name}`;
     } else if (s.skill === 1) {
       if (t >= TILES.length || !same(owners[t], me)) {
-        error = `${no}：#${t} 不是你的地`;
+        error = tr("{0}：#{1} 不是你的地", "{0}: you do not own #{1}", no, t);
         break;
       }
       // 和合約一致：搶地戰中（地主還沒表態）不能拆，否則原地主就沒機會買回
       if (!same(firstOwners[t], me)) {
-        error = `${no}：#${t} 正在搶地戰，等原地主表態後才能拆`;
+        error = tr("{0}：#{1} 正在搶地戰，等原地主表態後才能拆", "{0}: wait for the original owner's decision before demolishing #{1}", no, t);
         break;
       }
       if (levels[t] < RUG_PULL.minLevel) {
-        error = `${no}：只能拆 ${RUG_PULL.minLevel} 級以上的地（#${t} 是 ${levels[t]} 級）`;
+        error = tr("{0}：只能拆 {1} 級以上的地（#{2} 是 {3} 級）", "{0}: requires level {1} or higher (#{2} is level {3})", no, RUG_PULL.minLevel, t, levels[t]);
         break;
       }
       addChips(me, (BigInt(TILES[t].price) * RUG_PULL.payoutPct) / 100n);
@@ -152,11 +153,11 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
         }
       }
       if (same(rich, me)) {
-        error = `${no}：你現在就是首富（借款也算在你身上），不能對自己劫富`;
+        error = tr("{0}：你現在就是首富（借款也算在你身上），不能對自己劫富", "{0}: you are the richest player including the loan. You cannot target yourself.", no);
         break;
       }
       if (myChips() < ROBIN_HOOD.fee) {
-        error = `${no}：松果不足，發動要 ${ROBIN_HOOD.fee}`;
+        error = tr("{0}：松果不足，發動要 {1}", "{0}: you need {1} pinecones to use this skill", no, ROBIN_HOOD.fee);
         break;
       }
       addChips(me, -ROBIN_HOOD.fee);
@@ -165,7 +166,7 @@ export function previewFlashCombo(game: GameView, me: string, borrow: bigint, sl
       const share = tax / BigInt(game.players.length - 1);
       for (const p of game.players) if (!same(p.address, rich)) addChips(p.address, share);
       skillSmoke = ROBIN_HOOD.smoke;
-      label = `→ 首富 ${rich.slice(0, 6)}…`;
+      label = tr("→ 首富 {0}…", "→ Richest: {0}…", rich.slice(0, 6));
       richTarget = rich;
     }
 
