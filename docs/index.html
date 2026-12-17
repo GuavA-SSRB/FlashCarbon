@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlashCarbon: the carbon tycoon board game</title>
-<meta name="description" content="FlashCarbon is a Monopoly-style board game about carbon credits, built as Solidity smart contracts. This page is a playable walkthrough: roll the dice, trade on two AMM exchanges, launch flash loans and vampire attacks, and vote in the Forest Council.">
+<meta name="description" content="A Monopoly-style board game about carbon credits, written as Solidity smart contracts. Play a mini version right on this page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -75,7 +75,7 @@ section:nth-child(even){background:var(--bg2)}
 @media(max-width:860px){.cover{grid-template-columns:minmax(0,1fr)}}
 .title{font-family:var(--disp);font-weight:600;font-size:clamp(40px,5.2vw,84px);line-height:1;color:var(--ink)}
 .title span{color:var(--leaf)}
-.lead{font-size:clamp(17px,1.8vw,20px);color:var(--mute);max-width:34em}
+.lead{font-size:clamp(18px,2vw,22px);color:var(--mute);max-width:30em}
 .board{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));gap:4px;width:min(100%,66vh,560px);aspect-ratio:1;margin:0 auto;background:#07110b;border-radius:20px;padding:8px;border:1px solid var(--line);box-shadow:0 30px 60px -30px #000}
 .t{border-radius:7px;background:#1a3123;position:relative;display:flex;align-items:flex-end;justify-content:center;font-size:clamp(9px,1.3vw,12px);color:#e9efe6;padding:2px;text-align:center;line-height:1.1;overflow:hidden}
 .t.prop{border-top:6px solid var(--g)}
@@ -93,14 +93,14 @@ section:nth-child(even){background:var(--bg2)}
 .log{min-height:3em;font-size:15px;color:var(--mute)}
 .lock{color:var(--ember);font-weight:700}
 
-/* flip terms */
-.flip{perspective:900px;min-height:180px;cursor:pointer;background:none;border:0;padding:0;text-align:left;border-radius:18px}
-.flip .in{position:relative;width:100%;height:100%;min-height:180px;transition:transform .55s;transform-style:preserve-3d}
+/* flip cards */
+.flip{perspective:900px;min-height:140px;cursor:pointer;background:none;border:0;padding:0;text-align:left;border-radius:18px}
+.flip .in{position:relative;width:100%;height:100%;min-height:140px;transition:transform .55s;transform-style:preserve-3d}
 .flip.on .in{transform:rotateY(180deg)}
 .flip .f,.flip .b{position:absolute;inset:0;backface-visibility:hidden;border-radius:18px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;border:1px solid var(--line)}
 .flip .f{background:var(--panel)}
 .flip .f strong{font-family:var(--disp);font-size:clamp(22px,2.6vw,30px);font-weight:500}
-.flip .b{background:#1f3d2b;transform:rotateY(180deg);font-size:15px}
+.flip .b{background:#1f3d2b;transform:rotateY(180deg);font-size:16px}
 .quote{font-family:var(--disp);font-size:clamp(24px,3.4vw,40px);line-height:1.2;color:var(--gold);border-left:4px solid var(--gold);padding-left:16px}
 
 /* bars */
@@ -138,7 +138,7 @@ section:nth-child(even){background:var(--bg2)}
 #rewind p{font-family:var(--disp);font-size:clamp(28px,5vw,56px);color:var(--ember);background:#0b1912e6;padding:10px 22px;border-radius:14px;text-align:center}
 @keyframes rw{0%{opacity:0}10%{opacity:1}75%{opacity:1}100%{opacity:0}}
 
-/* attacks */
+/* skills */
 .atk{display:grid;gap:10px;cursor:pointer;text-align:left;position:relative;overflow:hidden}
 .atk h3{color:var(--ink)}
 .atk .vs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
@@ -148,18 +148,18 @@ section:nth-child(even){background:var(--bg2)}
 
 /* council */
 .bills{display:grid;gap:6px;list-style:none;margin:0;padding:0}
-.bills li{display:grid;grid-template-columns:9em minmax(0,1fr);gap:10px;padding:8px 12px;border-radius:12px;border:1px solid transparent;font-size:15px;transition:background .15s}
+.bills li{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:10px;padding:8px 12px;border-radius:12px;border:1px solid transparent;font-size:15px;transition:background .15s}
 .bills li b{font-family:var(--disp);font-weight:500;font-size:17px}
 .bills li.on{background:#3b3217;border-color:var(--gold)}
 .vote{display:grid;grid-template-columns:4.5em minmax(0,1fr) 5em;gap:10px;align-items:center}
 .warn{color:var(--ember);font-weight:700}
 
 /* dilemmas */
-.dl{min-height:270px}
-.dl .in,.dl .f,.dl .b{min-height:270px}
+.dl,.dl .in,.dl .f,.dl .b{min-height:190px}
 .dl .b{background:#2a2218;border-color:#4d3e22}
 .dl.d .b{background:#173a25;border-color:#2f6a48}
-.dl .f span{font-family:var(--disp);font-size:56px;color:var(--gold);line-height:1}
+.dl .f .letter{font-family:var(--disp);font-size:56px;color:var(--gold);line-height:1}
+.dl .f .hint{font-size:15px}
 .dl .b h3{color:var(--gold);font-size:22px}
 .dl.d .b h3{color:var(--leaf)}
 
@@ -208,40 +208,40 @@ footer a{color:var(--gold)}
 <main id="deck">
 
 <!-- 1 cover -->
-<section id="s-cover" aria-label="Cover">
+<section id="s-cover" aria-label="Play">
   <div class="cover">
     <div class="wrap" style="gap:18px">
       <div class="k">Blockchain course · final project</div>
       <h1 class="title">Flash<span>Carbon</span></h1>
-      <p class="lead">A Monopoly-style board game about carbon credits. This page is a game in itself: every dice roll on the board puffs out smoke. Scroll down and the exchanges, flash loans and council all pick up your pinecones and smoke from this game.</p>
+      <p class="lead">Monopoly meets carbon credits. Get rich, but every roll puffs out smoke.</p>
       <div class="row">
-        <button class="go" id="roll">Roll the dice</button>
-        <button id="retire">Retire 1 carbon credit</button>
-        <button id="toAmm">Buy carbon at the exchange</button>
+        <button class="go" id="roll">Roll</button>
+        <button id="retire">Retire 1 carbon</button>
+        <button id="toAmm">Buy carbon</button>
       </div>
-      <p class="log" id="log">You start at Start with 5,000 pinecones and 30 smoke. Every roll adds 10 smoke.</p>
-      <p class="small">Over 100 smoke and you can't roll. Each carbon credit you retire cancels 25 smoke. The four numbers at the top follow you all the way down.</p>
+      <p class="log" id="log">5,000 pinecones, 30 smoke. Each roll: +10 smoke.</p>
+      <p class="small">Over 100 smoke locks your dice. Each retired carbon clears 25. Your numbers follow you down the page.</p>
     </div>
     <div class="board" id="board"></div>
   </div>
 </section>
 
 <!-- 2 why -->
-<section aria-label="Why we made it">
+<section aria-label="Why">
   <div class="wrap">
-    <div><div class="k">Why we made it</div><h2>A whole semester, packed into one board game</h2></div>
+    <div><div class="k">Why</div><h2>One semester, one board game</h2></div>
     <div class="two">
       <div class="wrap" style="gap:16px">
-        <p style="font-size:18px">We wanted to bring everything from this course together in one project. The game itself is a smart contract and could run on a public chain one day; it still has bugs, so for now it lives on a local chain.</p>
-        <p class="quote">A Monopoly-style game is the perfect wrapper for capitalism on the blockchain.</p>
+        <p style="font-size:18px">Every concept from class became a game rule. The whole game is a smart contract, running on a local chain for now.</p>
+        <p class="quote">Monopoly: the perfect wrapper for capitalism on-chain.</p>
         <div class="three">
-          <div class="card"><h3>What</h3><p class="m">An educational game: learn terms like ERC-20 and vampire attack by playing.</p></div>
-          <div class="card"><h3>Who</h3><p class="m">High school and university students who don't know blockchain yet.</p></div>
-          <div class="card"><h3>Gap</h3><p class="m">When we searched GitHub, we found very few projects like this.</p></div>
+          <div class="card"><h3>What</h3><p class="m">Learn DeFi by playing.</p></div>
+          <div class="card"><h3>Who</h3><p class="m">Students new to blockchain.</p></div>
+          <div class="card"><h3>Gap</h3><p class="m">Few games like it on GitHub.</p></div>
         </div>
       </div>
       <div class="wrap" style="gap:12px">
-        <p class="m">Tap a card to flip it and see what each term became in the game.</p>
+        <p class="m">Flip a card: class term → game rule.</p>
         <div class="two" id="terms" style="gap:12px"></div>
       </div>
     </div>
@@ -251,39 +251,39 @@ footer a{color:var(--gold)}
 <!-- 3 rules + win -->
 <section aria-label="How to win">
   <div class="wrap">
-    <div><div class="k">How to play</div><h2>Three things to track, three ways to win</h2></div>
+    <div><div class="k">How to win</div><h2>Three numbers, three ways to win</h2></div>
     <div class="three">
-      <div class="card"><h3 style="color:var(--gold)">Pinecones</h3><p class="m">The game's money. You start with 5,000 and get +1,000 each time you pass Start. Spend them on land, carbon credits and skills.</p></div>
-      <div class="card"><h3 style="color:#c9ced3">Smoke</h3><p class="m">+10 every roll, +20 on the Smoke Factory, +20 more for a skill flash loan. Over 100 and you're locked: no more rolling.</p></div>
-      <div class="card"><h3 style="color:var(--leaf)">Carbon leaves</h3><p class="m">cTON, an ERC-20 token. Retiring 1 cancels 25 smoke. Once your smoke is 0, every extra leaf you retire counts as net-zero progress.</p></div>
+      <div class="card"><h3 style="color:var(--gold)">Pinecones</h3><p class="m">Your money. +1,000 every lap.</p></div>
+      <div class="card"><h3 style="color:#c9ced3">Smoke</h3><p class="m">+10 every roll. Over 100 and you're locked.</p></div>
+      <div class="card"><h3 style="color:var(--leaf)">Carbon</h3><p class="m">Retire 1 for −25 smoke. At zero smoke, it counts as net-zero.</p></div>
     </div>
     <div class="card track">
-      <div class="row sp"><h3>How close are you to winning?</h3><span class="small">Updates live with the numbers at the top</span></div>
-      <div><div class="row sp"><b>Wealth: 12,000 pinecones</b><span class="mono" id="w1t"></span></div><div class="bar"><i id="w1" style="--c:var(--gold)"></i></div></div>
-      <div><div class="row sp"><b>Net-zero: 40 progress, and smoke at 0 in at least 3 of your last 4 turns</b><span class="mono" id="w2t"></span></div><div class="bar"><i id="w2" style="--c:var(--leaf)"></i></div></div>
-      <div><div class="row sp"><b>Time: after 20 turns, most pinecones wins</b><span class="mono" id="w3t"></span></div><div class="bar"><i id="w3" style="--c:#c9ced3"></i></div></div>
+      <div class="row sp"><h3>Your progress</h3><span class="small">Live</span></div>
+      <div><div class="row sp"><b>Tycoon: 12,000 pinecones</b><span class="mono" id="w1t"></span></div><div class="bar"><i id="w1" style="--c:var(--gold)"></i></div></div>
+      <div><div class="row sp"><b>Net-zero: 40, and clean 3 of your last 4 turns</b><span class="mono" id="w2t"></span></div><div class="bar"><i id="w2" style="--c:var(--leaf)"></i></div></div>
+      <div><div class="row sp"><b>Time's up: richest after 20 turns</b><span class="mono" id="w3t"></span></div><div class="bar"><i id="w3" style="--c:#c9ced3"></i></div></div>
     </div>
   </div>
 </section>
 
-<!-- 4 concept A -->
-<section aria-label="Concept A: fractional carbon credits">
+<!-- 4 carbon token -->
+<section aria-label="Carbon token">
   <div class="wrap">
-    <div><div class="k">Concept A</div><h2>Carbon credits, one leaf at a time</h2></div>
+    <div><div class="k">Carbon token</div><h2>Carbon comes in whole leaves</h2></div>
     <div class="two">
       <div class="wrap" style="gap:14px">
-        <p style="font-size:18px">The carbon leaf cTON is an ERC-20 token with <code>decimals = 0</code>: it's produced, traded and retired one whole leaf at a time. There's no such thing as half a leaf.</p>
-        <p class="m">The board has 18 reserve tiles (6 colors × 3). Each one can be specialized: eco reserves produce carbon, business districts produce pinecones. Own all 3 of a color with the same specialization and output doubles.</p>
+        <p style="font-size:18px">cTON is an ERC-20 with <code>decimals = 0</code>. No half leaves.</p>
+        <p class="m">Eco land grows carbon. Business land earns pinecones. A full color set doubles it.</p>
         <div class="card" style="display:grid;gap:8px">
-          <div class="row sp"><b>Reserve</b><select id="aG" aria-label="Reserve color"></select></div>
-          <div class="row sp"><b>Specialization</b><div class="seg" id="aSpec"><button data-v="0" class="on">Eco</button><button data-v="1">Business</button></div></div>
-          <label class="row sp" for="aL"><b>Level (max 3)</b><span class="mono" id="aLt">1</span></label>
+          <div class="row sp"><b>Land</b><select id="aG" aria-label="Land color"></select></div>
+          <div class="row sp"><b>Type</b><div class="seg" id="aSpec"><button data-v="0" class="on">Eco</button><button data-v="1">Business</button></div></div>
+          <label class="row sp" for="aL"><b>Level</b><span class="mono" id="aLt">1</span></label>
           <input type="range" id="aL" min="1" max="3" value="1">
-          <label class="row"><input type="checkbox" id="aSet" style="width:22px;height:22px"> Full color set, same specialization</label>
+          <label class="row"><input type="checkbox" id="aSet" style="width:22px;height:22px"> Full color set</label>
         </div>
       </div>
       <div class="card" style="display:grid;gap:12px;align-content:start">
-        <p class="m">Produced before each roll</p>
+        <p class="m">Output per turn</p>
         <p class="big" id="aOut"></p>
         <div class="leaves" id="aLeaves"></div>
         <p class="small" id="aNote"></p>
@@ -293,74 +293,73 @@ footer a{color:var(--gold)}
 </section>
 
 <!-- 5 AMM -->
-<section id="s-amm" aria-label="Concept B: AMM">
+<section id="s-amm" aria-label="AMM">
   <div class="wrap">
-    <div class="row sp"><div><div class="k">Concept B</div><h2>AMM: nobody sets the price, the pool does</h2></div></div>
-    <p class="m">Both exchanges follow x·y = k: carbon leaves × pinecones in the pool stays constant. The more leaves you buy, the pricier the next one gets. Each trade pays a 1% fee that stays in the pool. Both pools open at 200 pinecones per leaf.</p>
+    <div><div class="k">AMM</div><h2>The pool sets the price</h2></div>
+    <p class="m">x · y = k. Every leaf you buy makes the next one pricier.</p>
     <div class="two" id="pools"></div>
     <div class="spread" id="spread"></div>
-    <p class="small">In the real game you can only trade on the half of the board you're standing on (tiles 0–11 are Forest, 12–23 are City). Here both pools are open so you can compare.</p>
+    <p class="small">1% fee per trade. In the real game you can only trade on your half of the board.</p>
   </div>
 </section>
 
 <!-- 6 flash -->
-<section aria-label="Concept C: flash loans">
+<section aria-label="Flash loan">
   <div class="wrap">
-    <div><div class="k">Concept C</div><h2>Flash loans: make a profit, or it never happened</h2></div>
-    <p class="m">Borrow, use and repay all happen inside one transaction. If you can't pay it back, the contract throws <code>revert RepayFailed</code> and the whole transaction is rolled back. Not even the smoke stays.</p>
+    <div><div class="k">Flash loan</div><h2>Profit, or it never happened</h2></div>
+    <p class="m">Borrow, use and repay in one transaction. Can't repay? <code>revert</code>: everything rolls back, even the smoke.</p>
     <div class="two">
       <div class="card" id="fA" style="display:grid;gap:10px;position:relative">
-        <div class="row sp"><h3>Carbon flash loan: cross-pool arbitrage</h3><span class="tag">Smoke +0</span></div>
-        <p class="small">Borrow pinecones from the cheaper pool, buy carbon, sell it in the pricier pool, then repay with a 2% fee. You must end with the same number of carbon leaves you started with.</p>
-        <label class="row sp" for="fN"><b>Leaves to arbitrage</b><span class="mono" id="fNt">2</span></label>
+        <div class="row sp"><h3>Arbitrage</h3><span class="tag">Smoke +0</span></div>
+        <p class="small">Buy in the cheap pool, sell in the pricey one, repay +2%.</p>
+        <label class="row sp" for="fN"><b>Leaves</b><span class="mono" id="fNt">2</span></label>
         <input type="range" id="fN" min="1" max="6" value="2">
         <div class="ledger" id="fAL"></div>
-        <button class="go" id="fAgo">Send transaction</button>
+        <button class="go" id="fAgo">Send</button>
         <div class="stamp"><span id="fAs">revert RepayFailed</span></div>
       </div>
       <div class="card" id="fB" style="display:grid;gap:10px;position:relative">
-        <div class="row sp"><h3>Skill flash loan: vampire attack</h3><span class="tag">Smoke +20 +40</span></div>
-        <p class="small">Borrow up to 30,000 at 5% interest (3% with a full color set). The vampire pays 120% of a tile's current value to take it. Borrowing adds +20 smoke and the skill adds +40. You can't borrow with over 100 smoke.</p>
-        <div class="row sp"><b>Target tile</b><select id="vG" aria-label="Target tile color"></select></div>
-        <label class="row sp" for="vL"><b>Tile level (max 3)</b><span class="mono" id="vLt">2</span></label>
+        <div class="row sp"><h3>Vampire attack</h3><span class="tag">Smoke +60</span></div>
+        <p class="small">Borrow up to 30,000 at 5%. Pay 120% to steal a tile.</p>
+        <div class="row sp"><b>Target</b><select id="vG" aria-label="Target tile"></select></div>
+        <label class="row sp" for="vL"><b>Level</b><span class="mono" id="vLt">2</span></label>
         <input type="range" id="vL" min="1" max="3" value="2">
-        <label class="row sp" for="vB"><b>Amount to borrow</b><span class="mono" id="vBt">3,000</span></label>
+        <label class="row sp" for="vB"><b>Borrow</b><span class="mono" id="vBt">3,000</span></label>
         <input type="range" id="vB" min="0" max="30000" step="500" value="3000">
-        <label class="row"><input type="checkbox" id="vSet" style="width:22px;height:22px"> I own a full color set (3% interest)</label>
+        <label class="row"><input type="checkbox" id="vSet" style="width:22px;height:22px"> Full color set (3%)</label>
         <div class="ledger" id="fBL"></div>
-        <button class="hot" id="fBgo">Launch vampire attack</button>
+        <button class="hot" id="fBgo">Attack</button>
         <div class="stamp"><span id="fBs">revert RepayFailed</span></div>
       </div>
     </div>
-    <p class="small">Try this: target a level-3 Rainforest and borrow 3,000 or more. You can't cover the interest, so you'll see the rollback. When both pools have the same price, arbitrage only burns fees, so go buy one pool up at the exchange above first.</p>
+    <p class="small">Try it: level-3 Rainforest, borrow 3,000+ → revert. To arbitrage, first buy one pool up above.</p>
   </div>
 </section>
 
-<!-- 7 attacks -->
-<section aria-label="Concept D: skills are attacks">
+<!-- 7 skills -->
+<section aria-label="Skills">
   <div class="wrap">
-    <div><div class="k">Concept D</div><h2>The skill names are real on-chain attacks</h2></div>
-    <p class="m">Tap a card to use it. Every skill is launched with a skill flash loan. You can hold 2 skills at once, plus 1 more slot with a full color set. Players who own a reserve emit only half the smoke from skills.</p>
+    <div><div class="k">Skills</div><h2>Named after real DeFi attacks</h2></div>
+    <p class="m">Tap to cast. Skills run on flash loans and make the most smoke.</p>
     <div class="three" id="atks"></div>
   </div>
 </section>
 
 <!-- 8 council -->
-<section aria-label="Forest Council">
+<section aria-label="Council">
   <div class="wrap">
-    <div><div class="k">Governance</div><h2>The Forest Council draws one bill per round</h2></div>
+    <div><div class="k">DAO</div><h2>Forest Council: one random bill per round</h2></div>
     <div class="two">
       <div class="card" style="display:grid;gap:12px">
-        <div class="row sp"><h3>Which bill today?</h3><button class="go" id="spin">Open session</button></div>
+        <div class="row sp"><h3>Today's bill?</h3><button class="go" id="spin">Draw</button></div>
         <ul class="bills" id="bills"></ul>
-        <p class="small">It draws 1 of 7 bills with the same randomness as the dice. Players can't propose bills. The bill logic lives in the GreenDAO contract.</p>
+        <p class="small">Players can't propose bills. Logic lives in GreenDAO.</p>
       </div>
       <div class="card" style="display:grid;gap:12px">
-        <h3>Votes = 1 + net-zero progress</h3>
-        <p class="m">A bill passes instantly with a majority. Drag the sliders and see what happens when one player's progress shoots up.</p>
+        <h3>Votes = 1 + net-zero</h3>
+        <p class="m">Majority passes. Drag a slider and watch power concentrate.</p>
         <div id="votes" style="display:grid;gap:10px"></div>
         <p id="vMsg" class="m"></p>
-        <p class="small">The other three players are examples. "You" starts at your net-zero progress from this game.</p>
       </div>
     </div>
   </div>
@@ -369,30 +368,30 @@ footer a{color:var(--gold)}
 <!-- 9 dilemmas -->
 <section aria-label="Dilemmas">
   <div class="wrap">
-    <div><div class="k">What we found by playing</div><h2>The game's dilemmas are real-world dilemmas</h2></div>
-    <p class="m">Tap a card to flip it.</p>
+    <div><div class="k">What we learned</div><h2>Game dilemmas are real dilemmas</h2></div>
+    <p class="m">Flip a card.</p>
     <div class="four" id="dils"></div>
-    <p class="small">An example of A: we once patched a loophole where you could buy a pile of carbon on turn one, retire it all and win net-zero instantly. That's why the rule "smoke at 0 in at least 3 of your last 4 turns" exists.</p>
+    <p class="small">We patched A after a turn-1 “buy and burn” win. Now net-zero must last 3 of 4 turns.</p>
   </div>
 </section>
 
 <!-- 10 tech -->
-<section aria-label="Architecture">
+<section aria-label="Tech">
   <div class="wrap">
-    <div><div class="k">Tech</div><h2>Three layers, 136 contract tests</h2></div>
+    <div><div class="k">Tech</div><h2>Three layers, 136 tests</h2></div>
     <div class="two">
       <div class="stack3">
-        <div class="layer" id="L1"><b>Browser</b><div class="pills"><span class="pill">Vite</span><span class="pill">React 19</span><span class="pill">TypeScript</span><span class="pill">viem</span></div><p class="small">Room number + nickname + password derive a temporary private key. No MetaMask, no real money.</p></div>
+        <div class="layer" id="L1"><b>Browser</b><div class="pills"><span class="pill">Vite</span><span class="pill">React 19</span><span class="pill">TypeScript</span><span class="pill">viem</span></div><p class="small">No MetaMask: room + nickname + password make a temp key.</p></div>
         <div class="rail"><i class="pkt" id="pk1"></i></div>
-        <div class="layer" id="L2"><b>Local chain: Anvil</b><div class="pills"><span class="pill">Foundry</span><span class="pill">Auto ETH top-up</span><span class="pill">Fresh chain every launch</span></div></div>
+        <div class="layer" id="L2"><b>Local chain</b><div class="pills"><span class="pill">Anvil</span><span class="pill">Foundry</span><span class="pill">Fresh chain each run</span></div></div>
         <div class="rail"><i class="pkt" id="pk2"></i></div>
-        <div class="layer" id="L3"><b>Solidity 0.8.28 contracts</b><div class="pills"><span class="pill m2">MonopolyCore</span><span class="pill m2">CarbonToken cTON</span><span class="pill m2">GreenDAO</span><span class="pill">OpenZeppelin 5</span></div><p class="small">Rooms, turns, land, both AMMs, flash loans, bots and win checks all live in MonopolyCore.</p></div>
-        <div class="row" style="margin-top:14px"><button class="go" id="tx">Send a transaction</button><span class="m" id="txMsg">Watch how one transaction travels</span></div>
+        <div class="layer" id="L3"><b>Contracts</b><div class="pills"><span class="pill m2">MonopolyCore</span><span class="pill m2">CarbonToken</span><span class="pill m2">GreenDAO</span><span class="pill">Solidity 0.8.28</span></div></div>
+        <div class="row" style="margin-top:14px"><button class="go" id="tx">Send a transaction</button><span class="m" id="txMsg">See how a move travels</span></div>
       </div>
       <div class="wrap" style="gap:14px">
-        <div class="card"><div class="row sp"><h3>Tests</h3><span class="big" id="tests" style="color:var(--leaf)">136</span></div><p class="small">Foundry unit tests, all run with <code>npm run test</code>.</p></div>
-        <div class="card"><h3>Also built</h3><div class="pills" style="margin-top:8px"><span class="pill">On-chain bots</span><span class="pill">Host pause</span><span class="pill">Keeper</span><span class="pill">npm run share for classmates</span><span class="pill">Chinese / English UI</span><span class="pill">npm run sim balance runs</span><span class="pill">Carbon bonus for later players</span><span class="pill">Flash-loan revert replay</span><span class="pill">Premium buyouts</span></div></div>
-        <div class="card"><h3>Known limits</h3><ul class="m" style="margin:8px 0 0;padding-left:1.2em"><li>Randomness uses block.prevrandao, which validators can influence. Commit-reveal isn't done yet.</li><li>MonopolyCore is close to the EIP-170 contract size limit.</li><li>Temporary password wallets only suit a local chain in the classroom.</li></ul></div>
+        <div class="card"><div class="row sp"><h3>Tests</h3><span class="big" style="color:var(--leaf)">136</span></div><p class="small">Foundry unit tests: <code>npm run test</code></p></div>
+        <div class="card"><h3>Also built</h3><div class="pills" style="margin-top:8px"><span class="pill">On-chain bots</span><span class="pill">Chinese / English</span><span class="pill">Balance simulator</span><span class="pill">Revert replay</span><span class="pill">Play over the internet</span></div></div>
+        <div class="card"><h3>Known limits</h3><ul class="m" style="margin:8px 0 0;padding-left:1.2em"><li>Dice randomness can be nudged by validators.</li><li>MonopolyCore is near the EIP-170 size limit.</li><li>Temp wallets are classroom-only.</li></ul></div>
       </div>
     </div>
   </div>
@@ -401,42 +400,39 @@ footer a{color:var(--gold)}
 <!-- 11 run -->
 <section aria-label="Run it">
   <div class="wrap">
-    <div><div class="k">Play a round yourself</div><h2>Four commands and the classroom can open a room</h2></div>
-    <p class="m">You need Node.js and Foundry.</p>
+    <div><div class="k">Run it</div><h2>Play in three commands</h2></div>
+    <p class="m">Needs Node.js and Foundry.</p>
     <div class="term">
       <div class="bar2"><i></i><i></i><i></i><span class="small" style="margin-left:auto"></span><button id="copy" style="min-height:36px;padding:4px 12px">Copy</button></div>
-<pre id="cmds"><span class="c"># Download (with submodules)</span>
-<span class="p">$</span> git clone --recurse-submodules https://github.com/GuavA-SSRB/FlashCarbon
+<pre id="cmds"><span class="p">$</span> git clone --recurse-submodules https://github.com/GuavA-SSRB/FlashCarbon
 <span class="p">$</span> cd FlashCarbon && npm run setup
-<span class="c"># Start the local chain, deploy contracts, open the frontend → http://localhost:5173</span>
-<span class="p">$</span> npm start
-<span class="c"># Let classmates join</span>
+<span class="p">$</span> npm start        <span class="c"># → http://localhost:5173</span>
+<span class="c"># optional: invite friends on other networks</span>
 <span class="p">$</span> npm run share <span class="cur"></span></pre>
     </div>
-    <p class="small">Also: <code>npm run test</code> runs the contract tests, <code>npm run sim</code> runs the balance simulation.</p>
   </div>
 </section>
 
 <!-- 12 end -->
-<section aria-label="What's next">
+<section aria-label="Next">
   <div class="wrap">
-    <div><div class="k">What's next</div><h2>May you be the greenest (or richest) player at the table</h2></div>
+    <div><div class="k">Next</div><h2>Be the greenest (or richest) player</h2></div>
     <div class="card" id="final"></div>
     <div class="three">
-      <div class="card"><h3>Fix bugs, go on-chain</h3><p class="m">The game is already a smart contract. Once it's stable, it can be deployed to a real chain.</p></div>
-      <div class="card"><h3>Commit-reveal</h3><p class="m">Replace the dice randomness with a scheme validators can't touch.</p></div>
-      <div class="card"><h3>Real wallets</h3><p class="m">Temporary passwords only suit the classroom. On a public chain, players connect real wallets.</p></div>
+      <div class="card"><h3>Go on-chain</h3><p class="m">Fix bugs, deploy publicly.</p></div>
+      <div class="card"><h3>Fair dice</h3><p class="m">Commit-reveal randomness.</p></div>
+      <div class="card"><h3>Real wallets</h3><p class="m">Replace classroom temp keys.</p></div>
     </div>
-    <div class="row"><a href="https://github.com/GuavA-SSRB/FlashCarbon" style="color:var(--gold);font-size:18px">GitHub: GuavA-SSRB/FlashCarbon</a><button id="reset" style="margin-left:auto">Start a new game</button></div>
+    <div class="row"><a href="https://github.com/GuavA-SSRB/FlashCarbon" style="color:var(--gold);font-size:18px">GitHub: GuavA-SSRB/FlashCarbon</a><button id="reset" style="margin-left:auto">New game</button></div>
   </div>
 </section>
 
 </main>
 
-<footer>FlashCarbon · final project for a blockchain and token economics course · <a href="https://github.com/GuavA-SSRB/FlashCarbon">Source on GitHub</a></footer>
+<footer>FlashCarbon · blockchain &amp; token economics final project · <a href="https://github.com/GuavA-SSRB/FlashCarbon">GitHub</a></footer>
 
 <div id="fog"></div>
-<div id="rewind"><p>Rolled back: as if nothing happened</p></div>
+<div id="rewind"><p>Reverted: nothing happened</p></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -445,11 +441,12 @@ const $=i=>document.getElementById(i);
 const fmt=n=>Math.round(n).toLocaleString('en-US');
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const divUp=(a,b)=>Math.ceil(a/b);
-const GROUPS=[['Mangrove','#e76f51','Mangrove'],['Bamboo','#f4a261','Bamboo'],['Wetland','#e9c46a','Wetland'],['Coral Reef','#2a9d8f','Coral'],['Alpine Meadow','#4895ef','Meadow'],['Rainforest','#9b5de5','Rainforest']];
+const GROUPS=[['Mangrove','#e76f51'],['Bamboo','#f4a261'],['Wetland','#e9c46a'],['Coral','#2a9d8f'],['Meadow','#4895ef'],['Rainforest','#9b5de5']];
 const SPECIAL={0:['Start','sp'],3:['Chance','sp'],6:['Smoke Factory','fac'],12:['Forest Council','sp'],15:['Chance','sp'],18:['Carbon Tax','fac']};
 const pos=id=>id<=6?[6,6-id]:id<=12?[12-id,0]:id<=18?[0,id-12]:[id-18,6];
-const TILES=[];{let k=0;for(let id=0;id<24;id++){const s=SPECIAL[id];if(s)TILES.push({id,name:s[0],cls:s[1],g:-1});else{const g=Math.floor(k/3);TILES.push({id,name:GROUPS[g][2]+' '+(k%3+1),cls:'prop',g,price:800+g*200});k++}}}
+const TILES=[];{let k=0;for(let id=0;id<24;id++){const s=SPECIAL[id];if(s)TILES.push({id,name:s[0],cls:s[1],g:-1});else{const g=Math.floor(k/3);TILES.push({id,name:GROUPS[g][0]+' '+(k%3+1),cls:'prop',g,price:800+g*200});k++}}}
 const tileValue=(p,l)=>{let v=p;for(let i=1;i<l;i++)v+=Math.floor(v/2);return v};
+const START_LOG='5,000 pinecones, 30 smoke. Each roll: +10 smoke.';
 
 const fresh=()=>({chips:5000,smoke:30,carbon:0,retired:0,pos:0,turns:0,recent:[],pools:[{c:30,m:6000},{c:15,m:3000}],won:''});
 let S=fresh();
@@ -470,9 +467,9 @@ function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clear
 function checkWin(){
   if(S.won)return;
   const clean=S.recent.filter(Boolean).length;
-  if(S.chips>=12000)S.won='Wealth victory: 12,000 pinecones!';
-  else if(S.retired>=40&&S.smoke===0&&S.recent.length>=4&&clean>=3)S.won='Net-zero victory!';
-  else if(S.turns>=20)S.won="20 turns are up: most pinecones wins.";
+  if(S.chips>=12000)S.won='Tycoon win!';
+  else if(S.retired>=40&&S.smoke===0&&S.recent.length>=4&&clean>=3)S.won='Net-zero win!';
+  else if(S.turns>=20)S.won="Time's up: richest wins.";
   if(S.won)toast(S.won);
 }
 
@@ -488,7 +485,7 @@ function cover(){
   $('roll').disabled=S.smoke>100||busy;
   $('retire').disabled=S.carbon<1||busy;
   $('turnT').textContent=`Turn ${S.turns}`;
-  if(S.smoke>100&&!busy)$('log').innerHTML='<span class="lock">Smoke is over 100: you\'re locked!</span> Buy carbon at the exchange and retire it first.';
+  if(S.smoke>100&&!busy)$('log').innerHTML='<span class="lock">Locked: smoke over 100.</span> Buy and retire carbon.';
 }
 function puff(txt){const e=document.createElement('div');e.className='puff';e.textContent=txt;e.style.top='38%';$('mid').appendChild(e);setTimeout(()=>e.remove(),1500)}
 let busy=false;
@@ -499,28 +496,28 @@ async function roll(){
   if(!RM){$('die').classList.remove('spin');void $('die').offsetWidth;$('die').classList.add('spin');for(let i=0;i<6;i++){face(1+Math.floor(Math.random()*6));await new Promise(r=>setTimeout(r,60))}}
   face(n);
   S.turns++;S.smoke+=10;puff('Smoke +10');
-  let msg=`Rolled a ${n}, smoke +10.`;
-  for(let i=0;i<n;i++){S.pos=(S.pos+1)%24;if(S.pos===0){S.chips+=1000;msg+=' Passed Start: +1,000 pinecones.'}if(!RM){cover();await new Promise(r=>setTimeout(r,130))}}
+  let msg=`Rolled ${n}: +10 smoke.`;
+  for(let i=0;i<n;i++){S.pos=(S.pos+1)%24;if(S.pos===0){S.chips+=1000;msg+=' Lap bonus +1,000.'}if(!RM){cover();await new Promise(r=>setTimeout(r,130))}}
   const t=TILES[S.pos];
-  msg+=` Landed on ${t.name}`+(t.g>=0?` (base price ${fmt(t.price)}).`:'.');
-  if(t.id===6){S.smoke+=20;msg+=' Smoke +20.'}
-  else if(t.id===18){const x=Math.min(S.chips,S.smoke*10);S.chips-=x;msg+=` Paid carbon tax (smoke × 10) = ${fmt(x)} pinecones.`}
-  else if(t.id===3||t.id===15){const c=Math.floor(Math.random()*3);if(c===0){S.chips+=800;msg+=' Green subsidy: +800 pinecones.'}else if(c===1){S.chips=Math.max(0,S.chips-500);msg+=' Environmental fine: −500 pinecones.'}else{S.smoke+=15;msg+=' Factory leak: smoke +15.'}}
-  if(S.turns<=2&&Math.random()<.25){const p=Math.floor(Math.random()*2),q=2+Math.floor(Math.random()*3);S.pools[p].c+=q;msg+=` Early-game event: ${q} carbon leaves appear out of thin air in the ${p?'City':'Forest'} exchange (the chance is 1 / number of players; shown here for a 4-player room).`}
+  msg+=` → ${t.name}.`;
+  if(t.id===6){S.smoke+=20;msg+=' +20 smoke.'}
+  else if(t.id===18){const x=Math.min(S.chips,S.smoke*10);S.chips-=x;msg+=` Tax: −${fmt(x)} (smoke × 10).`}
+  else if(t.id===3||t.id===15){const c=Math.floor(Math.random()*3);if(c===0){S.chips+=800;msg+=' Green grant +800.'}else if(c===1){S.chips=Math.max(0,S.chips-500);msg+=' Fine −500.'}else{S.smoke+=15;msg+=' Leak: +15 smoke.'}}
+  if(S.turns<=2&&Math.random()<.25){const p=Math.floor(Math.random()*2),q=2+Math.floor(Math.random()*3);S.pools[p].c+=q;msg+=` ${q} free carbon appeared in the ${p?'City':'Forest'} pool!`}
   busy=false;$('log').textContent=msg;checkWin();hud();
 }
 function retire(){
   if(S.carbon<1)return;
-  const offset=divUp(S.smoke,25);const counted=1>offset?1:0;
+  const counted=S.smoke===0?1:0;
   S.carbon--;S.smoke=Math.max(0,S.smoke-25);S.retired+=counted;
-  $('log').textContent=counted?'Smoke is already 0, so this one counts: net-zero progress +1.':'Retired 1 carbon leaf, smoke −25. (Leaves that cancel smoke don\'t count toward net-zero.)';
+  $('log').textContent=counted?'Net-zero +1.':'−25 smoke.';
   checkWin();hud();
 }
 $('roll').onclick=roll;$('retire').onclick=retire;$('toAmm').onclick=()=>$('s-amm').scrollIntoView({behavior:RM?'auto':'smooth',block:'start'});
 
 /* ---------- terms ---------- */
-const TERMS=[['ERC-20','The carbon leaf cTON is an ERC-20 token with decimals = 0, so it only comes in whole leaves.'],['AMM','Two x·y = k exchanges, Forest and City. The pool sets the carbon price automatically.'],['Flash loan','Borrow and repay inside one transaction. Can\'t repay? The whole transaction rolls back.'],['Vampire attack','A skill: pay 120% of a tile\'s current value to take it from another player, and it levels up by 1 (max 3).'],['Rug pull','A skill: tear down your own tile of level 2 or higher and cash out 1.5× its base price.'],['DAO','The Forest Council: one random bill per round, votes = 1 + net-zero progress.']];
-$('terms').innerHTML=TERMS.map((t,i)=>`<button class="flip" id="tm${i}" aria-label="${t[0]}, tap to flip"><div class="in"><div class="f"><strong>${t[0]}</strong><span class="small">What is it in the game?</span></div><div class="b"><span class="small">${t[0]}</span><span>${t[1]}</span></div></div></button>`).join('');
+const TERMS=[['ERC-20','Carbon leaves (cTON). Whole leaves only.'],['AMM','Two x·y=k pools set the carbon price.'],['Flash loan','Borrow and repay in one transaction, or it all reverts.'],['Vampire attack','Pay 120% to steal a tile.'],['Rug pull','Tear down your tile, cash out 1.5×.'],['DAO','Forest Council: votes = 1 + net-zero.']];
+$('terms').innerHTML=TERMS.map((t,i)=>`<button class="flip" id="tm${i}" aria-label="${t[0]}, tap to flip"><div class="in"><div class="f"><strong>${t[0]}</strong><span class="small">In the game →</span></div><div class="b"><span class="small">${t[0]}</span><span>${t[1]}</span></div></div></button>`).join('');
 TERMS.forEach((t,i)=>$('tm'+i).onclick=e=>e.currentTarget.classList.toggle('on'));
 
 /* ---------- wins ---------- */
@@ -531,23 +528,24 @@ function wins(){
   $('w3').style.width=Math.min(100,S.turns/20*100)+'%';$('w3t').textContent=`${S.turns} / 20`;
 }
 
-/* ---------- concept A ---------- */
-$('aG').innerHTML=GROUPS.map((g,i)=>`<option value="${i}">${g[0]} (base ${fmt(800+i*200)})</option>`).join('');
+/* ---------- carbon token ---------- */
+const opts=GROUPS.map((g,i)=>`<option value="${i}">${g[0]} (${fmt(800+i*200)})</option>`).join('');
+$('aG').innerHTML=opts;
 let spec=0;
 function conceptA(){
   const g=+$('aG').value,l=+$('aL').value,x=$('aSet').checked?2:1;$('aLt').textContent=l;
-  if(spec===0){const n=l*2*x;$('aOut').innerHTML=`<span style="color:var(--leaf)">${n} carbon leaves</span>`;$('aLeaves').innerHTML='<i class="leaf"></i>'.repeat(n);$('aNote').textContent=`Level ${l} × 2 leaves`+(x>1?' × 2 (full set doubles it)':'')+'. A leaf is a leaf: the smallest ERC-20 unit here is 1.'}
-  else{const n=Math.floor((800+g*200)*.35*l)*x;$('aOut').innerHTML=`<span style="color:var(--gold)">${fmt(n)} pinecones</span>`;$('aLeaves').innerHTML='';$('aNote').textContent=`Base price ${fmt(800+g*200)} × 35% × level ${l}`+(x>1?' × 2 (full set doubles it)':'')+'.'}
+  if(spec===0){const n=l*2*x;$('aOut').innerHTML=`<span style="color:var(--leaf)">${n} carbon</span>`;$('aLeaves').innerHTML='<i class="leaf"></i>'.repeat(n);$('aNote').textContent=`Level ${l} × 2`+(x>1?' × 2 set bonus':'')}
+  else{const n=Math.floor((800+g*200)*.35*l)*x;$('aOut').innerHTML=`<span style="color:var(--gold)">${fmt(n)} pinecones</span>`;$('aLeaves').innerHTML='';$('aNote').textContent=`Price ${fmt(800+g*200)} × 35% × level ${l}`+(x>1?' × 2 set bonus':'')}
 }
 $('aSpec').onclick=e=>{const b=e.target.closest('button');if(!b)return;spec=+b.dataset.v;[...$('aSpec').children].forEach(x=>x.classList.toggle('on',x===b));conceptA()};
 ['aG','aL','aSet'].forEach(i=>$(i).addEventListener('input',conceptA));conceptA();
 
 /* ---------- AMM ---------- */
-const PN=['Forest Exchange','City Exchange'],PC=['#5cc985','#4895ef'];
+const PN=['Forest','City'],PC=['#5cc985','#4895ef'];
 const qBuy=(p,n)=>{if(n>=p.c)return Infinity;const b=divUp(p.m*n,p.c-n);return b+divUp(b*100,10000)};
 const qSell=(p,n)=>{const g=Math.floor(p.m*n/(p.c+n));return g-divUp(g*100,10000)};
 const price=p=>p.m/p.c;
-$('pools').innerHTML=PN.map((n,i)=>`<div class="card pool"><div class="row sp"><h3 style="color:${PC[i]}">${n}</h3><span class="big" id="pp${i}"></span></div><svg id="sv${i}" viewBox="0 0 320 170" role="img" aria-label="${n} x·y=k curve"></svg><div class="row sp small"><span id="pr${i}"></span><span id="pk${i}"></span></div><div class="row"><button class="go" id="b${i}">Buy 1</button><button id="s${i}">Sell 1</button></div></div>`).join('');
+$('pools').innerHTML=PN.map((n,i)=>`<div class="card pool"><div class="row sp"><h3 style="color:${PC[i]}">${n} pool</h3><span class="big" id="pp${i}"></span></div><svg id="sv${i}" viewBox="0 0 320 170" role="img" aria-label="${n} pool x·y=k curve"></svg><div class="row sp small"><span id="pr${i}"></span><span id="pk${i}"></span></div><div class="row"><button class="go" id="b${i}">Buy 1</button><button id="s${i}">Sell 1</button></div></div>`).join('');
 function curve(i){
   const p=S.pools[i],k=p.c*p.m,X0=4,X1=50,Y1=Math.max(k/X0,1);
   const sx=x=>20+(x-X0)/(X1-X0)*290,sy=y=>160-Math.min(y,Y1)/Y1*150;
@@ -557,11 +555,11 @@ function curve(i){
 }
 function pools(){
   PN.forEach((n,i)=>{const p=S.pools[i];$('pp'+i).textContent=fmt(price(p));
-    $('pr'+i).textContent=`${p.c} leaves · ${fmt(p.m)} pinecones`;$('pk'+i).textContent=`k = ${fmt(p.c*p.m)}`;
-    const b=qBuy(p,1),s=qSell(p,1);$('b'+i).textContent=`Buy 1 for ${b===Infinity?'—':fmt(b)}`;$('s'+i).textContent=`Sell 1 for +${fmt(s)}`;
+    $('pr'+i).textContent=`${p.c} carbon · ${fmt(p.m)} pinecones`;$('pk'+i).textContent=`k = ${fmt(p.c*p.m)}`;
+    const b=qBuy(p,1),s=qSell(p,1);$('b'+i).textContent=`Buy 1 · ${b===Infinity?'—':fmt(b)}`;$('s'+i).textContent=`Sell 1 · +${fmt(s)}`;
     $('b'+i).disabled=b>S.chips||p.c<=2;$('s'+i).disabled=S.carbon<1;curve(i)});
   const a=price(S.pools[0]),b=price(S.pools[1]),d=Math.abs(a-b);
-  $('spread').textContent=d<1?'Both pools have the same price, so there\'s no gap. Buy carbon from one pool and a gap appears.':`Price gap: ${fmt(d)} pinecones per leaf. The ${a<b?'Forest':'City'} pool is cheaper. That's the arbitrage chance for the flash loan below.`;
+  $('spread').textContent=d<1?'Same price in both pools. Buy from one to open a gap.':`Gap: ${fmt(d)} per carbon. ${a<b?'Forest':'City'} is cheaper → arbitrage below.`;
 }
 PN.forEach((n,i)=>{
   $('b'+i).onclick=()=>{const p=S.pools[i],c=qBuy(p,1);if(c>S.chips)return;S.chips-=c;p.m+=c;p.c--;S.carbon++;hud()};
@@ -577,7 +575,7 @@ function arb(){
 }
 function flashA(){
   const a=arb();$('fNt').textContent=a.n;
-  $('fAL').innerHTML=a.cost===Infinity?'<div>Not enough leaves in the pool</div>':rows([[`Borrow from ${PN[a.cheap]}`,a.borrow],[`Buy ${a.n} at ${PN[a.cheap]}`,-a.cost],[`Sell ${a.n} at ${PN[a.rich]}`,a.gain],['Repay principal',-a.borrow],['Fee 2%',-a.fee],['Net profit',a.net,'sum']]);
+  $('fAL').innerHTML=a.cost===Infinity?'<div>Pool too small</div>':rows([['Borrow',a.borrow],[`Buy ${a.n} (${PN[a.cheap]})`,-a.cost],[`Sell ${a.n} (${PN[a.rich]})`,a.gain],['Repay',-a.borrow],['Fee 2%',-a.fee],['Net',a.net,'sum']]);
 }
 function vamp(){
   const g=+$('vG').value,l=+$('vL').value,b=+$('vB').value,r=$('vSet').checked?3:5;
@@ -587,34 +585,34 @@ function vamp(){
 }
 function flashB(){
   const v=vamp();$('vLt').textContent=v.l;$('vBt').textContent=fmt(v.b);
-  $('fBL').innerHTML=rows([['Pinecones in hand',S.chips],['Borrowed',v.b],[`Tile price ${fmt(v.val)} × 120%`,-v.cost],['Repay principal',-v.b],[`Interest ${v.r}%`,-v.int],['Pinecones after',v.end,'sum']]);
+  $('fBL').innerHTML=rows([['In hand',S.chips],['Borrow',v.b],['Tile × 120%',-v.cost],['Repay',-v.b],[`Interest ${v.r}%`,-v.int],['After',v.end,'sum']]);
 }
-$('vG').innerHTML=GROUPS.map((g,i)=>`<option value="${i}">${g[0]} (base ${fmt(800+i*200)})</option>`).join('');$('vG').value=4;
-['fN'].forEach(i=>$(i).addEventListener('input',flashA));['vG','vL','vB','vSet'].forEach(i=>$(i).addEventListener('input',flashB));
+$('vG').innerHTML=opts;$('vG').value=4;
+$('fN').addEventListener('input',flashA);['vG','vL','vB','vSet'].forEach(i=>$(i).addEventListener('input',flashB));
 function fx(card,ok,txt){const c=$(card);c.classList.remove('boom','ok');void c.offsetWidth;c.querySelector('.stamp span').textContent=txt;c.classList.add(ok?'ok':'boom');
   if(!ok){const r=$('rewind');r.classList.remove('on');void r.offsetWidth;r.classList.add('on')}}
 $('fAgo').onclick=()=>{const a=arb();
   if(!a.ok){fx('fA',false,a.cost===Infinity?'revert PoolDepleted':'revert RepayFailed');return}
   const P=S.pools;P[a.cheap].m+=a.cost;P[a.cheap].c-=a.n;P[a.rich].m-=a.gain;P[a.rich].c+=a.n;P[a.cheap].m+=a.fee;S.chips+=a.net;
-  fx('fA',true,a.net>=0?`Success: net +${fmt(a.net)}`:`Success, but lost ${fmt(-a.net)}`);hud()};
+  fx('fA',true,a.net>=0?`+${fmt(a.net)} profit`:`Lost ${fmt(-a.net)}`);hud()};
 $('fBgo').onclick=()=>{const v=vamp();
   if(S.smoke>100){fx('fB',false,'revert SmokeLocked');return}
-  if(!v.enough){fx('fB',false,'Failed: not enough pinecones');return}
+  if(!v.enough){fx('fB',false,'Not enough pinecones');return}
   if(!v.repay){fx('fB',false,'revert RepayFailed');return}
-  const sm=40+(v.b>0?20:0);S.chips=v.end;S.smoke+=sm;fx('fB',true,`Took the ${GROUPS[v.g][0]} tile, smoke +${sm}`);checkWin();hud()};
+  const sm=40+(v.b>0?20:0);S.chips=v.end;S.smoke+=sm;fx('fB',true,`Stole ${GROUPS[v.g][0]}! +${sm} smoke`);checkWin();hud()};
 
-/* ---------- attacks ---------- */
-const ATK=[['Vampire Attack','+40','A new protocol offers better terms and drains a rival\'s liquidity in one go.','Pay 120% of the current value to take another player\'s tile outright, and it levels up by 1 (max 3).'],['Rug Pull','+30','The project team pulls the money out of the pool and runs.','Tear down your own tile of level 2 or higher and turn it into 1.5× its base price in pinecones.'],['Robin Hood','+30','Not a DeFi attack: just our third skill.','Pay 300 pinecones to take 10% from the richest player and share it with everyone else.']];
-$('atks').innerHTML=ATK.map((a,i)=>`<button class="card atk" id="ak${i}"><div class="row sp"><h3>${a[0]}</h3><span class="tag">Smoke ${a[1]}</span></div><div class="vs"><div><b>In DeFi</b>${a[2]}</div><div><b>In FlashCarbon</b>${a[3]}</div></div><span class="small" id="akm${i}">Tap to use</span></button>`).join('');
-ATK.forEach((a,i)=>$('ak'+i).onclick=()=>{const e=document.createElement('div');e.className='puff';e.style.right='18px';e.style.top='40px';e.textContent='Smoke '+a[1];$('ak'+i).appendChild(e);setTimeout(()=>e.remove(),1500);$('akm'+i).textContent='Demo only: it doesn\'t count in your game. The skill loan adds another +20 smoke.'});
+/* ---------- skills ---------- */
+const ATK=[['Vampire Attack','+40','Lure away a rival’s liquidity.','Pay 120% to steal a tile, +1 level.'],['Rug Pull','+30','Devs drain the pool and run.','Tear down your tile for 1.5× cash.'],['Robin Hood','+30','Our own twist.','Take 10% from the richest, share it.']];
+$('atks').innerHTML=ATK.map((a,i)=>`<button class="card atk" id="ak${i}"><div class="row sp"><h3>${a[0]}</h3><span class="tag">Smoke ${a[1]}</span></div><div class="vs"><div><b>In DeFi</b>${a[2]}</div><div><b>In the game</b>${a[3]}</div></div><span class="small" id="akm${i}">Tap to cast</span></button>`).join('');
+ATK.forEach((a,i)=>$('ak'+i).onclick=()=>{const e=document.createElement('div');e.className='puff';e.style.right='18px';e.style.top='40px';e.textContent='Smoke '+a[1];$('ak'+i).appendChild(e);setTimeout(()=>e.remove(),1500);$('akm'+i).textContent='Demo only'});
 
 /* ---------- council ---------- */
-const BILLS=[['Heavy Tax','The top polluter (if there\'s only one) gives 25% of their pinecones to the others'],['Carbon Tax','For your next 3 turns, pay smoke × 5 pinecones at the end of each turn'],['Expropriation','The top polluter\'s most valuable tile becomes empty land; everyone else gets 2 carbon leaves'],['State Buyback','Buys and retires half the carbon in each exchange, so carbon gets pricier'],['Pinecone Handout','Everyone gets 1,000 pinecones'],['Carbon Sharing','Whoever holds the most carbon (if only one) gives half to the others'],['Clean Bonus','The player with the least smoke gets 2,000 pinecones']];
+const BILLS=[['Heavy Tax','Top polluter pays 25% to others'],['Carbon Tax','Pay smoke × 5 for 3 turns'],['Seizure','Top polluter loses best tile'],['State Buyback','Half the pool carbon burned'],['Handout','+1,000 pinecones each'],['Carbon Sharing','Top carbon holder gives half'],['Clean Bonus','Least smoke gets 2,000']];
 $('bills').innerHTML=BILLS.map((b,i)=>`<li id="bl${i}"><b>${b[0]}</b><span class="m">${b[1]}</span></li>`).join('');
 let spinning=false;
 $('spin').onclick=async()=>{if(spinning)return;spinning=true;$('spin').disabled=true;const end=Math.floor(Math.random()*7);const steps=RM?0:14+end;
   for(let s=0;s<steps;s++){const i=s%7;BILLS.forEach((b,j)=>$('bl'+j).classList.toggle('on',j===i));await new Promise(r=>setTimeout(r,60+s*12))}
-  BILLS.forEach((b,j)=>$('bl'+j).classList.toggle('on',j===end));toast('The council drew: '+BILLS[end][0]);spinning=false;$('spin').disabled=false};
+  BILLS.forEach((b,j)=>$('bl'+j).classList.toggle('on',j===end));toast('Bill: '+BILLS[end][0]);spinning=false;$('spin').disabled=false};
 const VP=[['You',0],['Pine',2],['Cedar',5],['Cypress',30]];
 $('votes').innerHTML=VP.map((v,i)=>`<div class="vote"><label for="vp${i}">${v[0]}</label><input type="range" id="vp${i}" min="0" max="40" value="${v[1]}"><span class="mono" id="vw${i}"></span></div><div class="bar"><i id="vb${i}"></i></div>`).join('');
 let vInit=false;
@@ -622,21 +620,21 @@ function votes(){
   if(!vInit){$('vp0').value=Math.min(40,S.retired);vInit=true}
   const w=VP.map((v,i)=>1+ +$('vp'+i).value),tot=w.reduce((a,b)=>a+b,0);
   let mx=0;w.forEach((x,i)=>{$('vw'+i).textContent=x+(x===1?' vote':' votes');$('vb'+i).style.width=(x/tot*100)+'%';$('vb'+i).style.setProperty('--c',x/tot>.5?'var(--ember)':'var(--gold)');if(x>w[mx])mx=i});
-  const s=w[mx]/tot,who=mx===0?'You alone hold':`${VP[mx][0]} alone holds`;
-  $('vMsg').innerHTML=s>.5?`<span class="warn">${who} ${Math.round(s*100)}% of the votes and can pass any bill by voting yes.</span> Everyone else's vote no longer matters, so they stop caring about bills. That's Dilemma B.`:`The biggest holder has ${Math.round(s*100)}%, so they still need others to agree.`;
+  const s=Math.round(w[mx]/tot*100);
+  $('vMsg').innerHTML=s>50?`<span class="warn">${VP[mx][0]}: ${s}%. Passes anything alone.</span> Everyone else stops caring: Dilemma B.`:`Top holder: ${s}%. Still needs allies.`;
 }
 VP.forEach((v,i)=>$('vp'+i).addEventListener('input',votes));votes();
 
 /* ---------- dilemmas ---------- */
-const DIL=[['A','Carbon credits become greenwashing','If you\'re rich, you can buy carbon, retire it to cancel your smoke and keep rolling and polluting. Carbon credits turn into something capital buys at will.'],['B','Power concentrates, people tune out','Council votes = 1 + net-zero progress. The bigger the gap in votes, the less players care about the bills.'],['C','Where do carbon credits come from?','In the first two turns, carbon can appear in a pool out of thin air. That mirrors real-world worries about how carbon credits are certified.'],['D','But money really does reach nature','Carbon may be a commodity, but the carbon that eco reserves produce sells for pinecones, so more money flows to conservation land.']];
-$('dils').innerHTML=DIL.map((d,i)=>`<button class="flip dl ${i===3?'d':''}" id="dl${i}" aria-label="Dilemma ${d[0]}, tap to flip"><div class="in"><div class="f"><span>${d[0]}</span><span class="m">${i===3?'The last card: flip it':'Play long enough and you\'ll notice…'}</span></div><div class="b"><h3>${d[1]}</h3><span>${d[2]}</span></div></div></button>`).join('');
+const DIL=[['A','Greenwashing','The rich buy carbon, burn it, and keep polluting.'],['B','Power concentrates','Big voters decide. Small voters stop caring.'],['C','Carbon from nowhere','Early carbon appears for free, like weak certification.'],['D','Money still reaches nature','Eco land sells carbon, funding conservation.']];
+$('dils').innerHTML=DIL.map((d,i)=>`<button class="flip dl ${i===3?'d':''}" id="dl${i}" aria-label="Dilemma ${d[0]}: ${d[1]}, tap to flip"><div class="in"><div class="f"><span class="letter">${d[0]}</span><span class="hint m">${i===3?'The hopeful one →':'Flip →'}</span></div><div class="b"><h3>${d[1]}</h3><span>${d[2]}</span></div></div></button>`).join('');
 DIL.forEach((d,i)=>$('dl'+i).onclick=e=>e.currentTarget.classList.toggle('on'));
 
 /* ---------- tech ---------- */
-$('tx').onclick=async()=>{const st=['Browser signs with a temporary key…','Sent to the local Anvil chain…','MonopolyCore runs the contract…','Confirmed: the screen updates'];
+$('tx').onclick=async()=>{const st=['Signed in the browser…','Sent to Anvil…','MonopolyCore runs it…','Confirmed!'];
   const L=['L1','L2','L3'];$('tx').disabled=true;
   for(let i=0;i<4;i++){$('txMsg').textContent=st[i];L.forEach((l,j)=>$(l).style.borderColor=j===Math.min(i,2)?'var(--gold)':'');
-    if(i<2&&!RM){const p=$('pk'+(i+1));p.animate([{top:'-8px',opacity:1},{top:'34px',opacity:1}],{duration:500,easing:'ease-in'})}
+    if(i<2&&!RM){$('pk'+(i+1)).animate([{top:'-8px',opacity:1},{top:'34px',opacity:1}],{duration:500,easing:'ease-in'})}
     await new Promise(r=>setTimeout(r,RM?200:650))}
   L.forEach(l=>$(l).style.borderColor='');$('tx').disabled=false};
 
@@ -646,12 +644,12 @@ $('copy').onclick=async()=>{const t='git clone --recurse-submodules https://gith
 
 /* ---------- finale ---------- */
 function finale(){
-  $('final').innerHTML=`<div class="row sp"><h3>Your game</h3><span class="m">${S.won||'No winner yet'}</span></div><div class="four" style="margin-top:12px">${[['Pinecones',S.chips,'var(--gold)'],['Smoke',S.smoke,'#c9ced3'],['Carbon',S.carbon,'var(--leaf)'],['Turns',S.turns,'var(--ink)']].map(x=>`<div><div class="small">${x[0]}</div><div class="big" style="color:${x[2]}">${fmt(x[1])}</div></div>`).join('')}</div>`;
+  $('final').innerHTML=`<div class="row sp"><h3>Your game</h3><span class="m">${S.won||'Still playing'}</span></div><div class="four" style="margin-top:12px">${[['Pinecones',S.chips,'var(--gold)'],['Smoke',S.smoke,'#c9ced3'],['Carbon',S.carbon,'var(--leaf)'],['Turns',S.turns,'var(--ink)']].map(x=>`<div><div class="small">${x[0]}</div><div class="big" style="color:${x[2]}">${fmt(x[1])}</div></div>`).join('')}</div>`;
 }
-$('reset').onclick=()=>{S=fresh();vInit=false;votes();$('log').textContent='New game: 5,000 pinecones, 30 smoke.';hud();go(0)};
+$('reset').onclick=()=>{S=fresh();vInit=false;votes();$('log').textContent=START_LOG;hud();go(0)};
 
 /* ---------- page nav ---------- */
-const secs=[...$('deck').children],SH=['Play','Why','How to win','Concept A','Concept B','Concept C','Concept D','Council','Dilemmas','Tech','Run it','Next'];
+const secs=[...$('deck').children],SH=['Play','Why','Win','Carbon','AMM','Flash loan','Skills','Council','Dilemmas','Tech','Run','Next'];
 secs.forEach((s,i)=>{if(!s.id)s.id='s'+i});
 $('links').innerHTML=secs.map((s,i)=>`<a href="#${s.id}" id="ln${i}">${SH[i]}</a>`).join('');
 function go(i){secs[i].scrollIntoView({behavior:RM?'auto':'smooth',block:'start'})}
